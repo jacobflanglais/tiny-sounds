@@ -11,10 +11,18 @@ window.TinyLibrary = (() => {
   ].map(([key,name,emoji,category,version],index)=>Object.freeze({key,name,emoji,category,version,color:palette[index%palette.length],id:`b7b00000-0000-4000-8000-${index.toString(16).padStart(12,'0')}`}));
   const byKey=new Map(definitions.map(item=>[item.key,item]));
   const byEmoji=new Map(definitions.map(item=>[item.emoji,item.key]));
+  const byteCache=new Map();
   const audioCache=new Map();
-  function audio(key){
+  function bytes(key){
     if(!byKey.has(key)||!DEMO_SOUNDS[key])throw new Error('This library recording is unavailable. Reopen the app online to update it.');
-    if(!audioCache.has(key))audioCache.set(key,new Blob([Uint8Array.from(atob(DEMO_SOUNDS[key]),c=>c.charCodeAt(0))],{type:'audio/mpeg'}));
+    if(!byteCache.has(key))byteCache.set(key,Uint8Array.from(atob(DEMO_SOUNDS[key]),c=>c.charCodeAt(0)));
+    return byteCache.get(key);
+  }
+  function audioBytes(key){
+    return bytes(key).slice().buffer;
+  }
+  function audio(key){
+    if(!audioCache.has(key))audioCache.set(key,new Blob([bytes(key)],{type:'audio/mpeg'}));
     return audioCache.get(key);
   }
   function create(key,active=false){
@@ -34,7 +42,7 @@ window.TinyLibrary = (() => {
       const library=d&&old.kind!=='custom'&&old.demo&&!old.photo&&old.name===d.name&&old.emoji===d.emoji&&!seen.has(key);
       let next;
       if(library){
-        seen.add(key);next={...old,kind:'library',catalogKey:key,active:old.active!==false,photo:null,demoKey:key,demoVersion:d.version,audio:old.demoVersion===d.version&&old.audio instanceof Blob?old.audio:audio(key)};
+        seen.add(key);next={...old,kind:'library',catalogKey:key,active:old.active!==false,photo:null,demoKey:key,demoVersion:d.version,audio:old.demoVersion===d.version&&old.audio instanceof Blob&&old.audio.size>0?old.audio:audio(key)};
       }else next={...old,kind:'custom',catalogKey:null,active:old.active!==false,demo:false};
       result.push(Object.keys(next).every(field=>next[field]===old[field])?old:next);
     }
@@ -49,5 +57,5 @@ window.TinyLibrary = (() => {
     const active=items.filter(item=>item.active!==false);
     return active.length===4&&active.every((item,index)=>item.catalogKey===definitions[index].key&&item.name===definitions[index].name);
   }
-  return Object.freeze({definitions,byKey,audio,create,isLibrary,counts,assertLimits,normalize,starter,isStarter});
+  return Object.freeze({definitions,byKey,audio,audioBytes,create,isLibrary,counts,assertLimits,normalize,starter,isStarter});
 })();

@@ -119,6 +119,7 @@ const defaultBoard=()=>TinyLibrary.starter();
 const upgradeDemoSounds=items=>TinyLibrary.normalize(items);
 function audioEngine() {
   if (audioContext) return audioContext;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error('Audio playback is not supported in this browser.');
   audioContext = new Audio();
@@ -135,7 +136,8 @@ function audioEngine() {
 }
 async function decodeSound(item) {
   if (buffers.has(item.id)) return buffers.get(item.id);
-  const buffer = await audioEngine().decodeAudioData(await item.audio.arrayBuffer());
+  const data = TinyLibrary.isLibrary(item) ? TinyLibrary.audioBytes(item.catalogKey) : await item.audio.arrayBuffer();
+  const buffer = await audioEngine().decodeAudioData(data);
   // Attenuate loud recordings, never amplify quiet ones.
   let peak = 0;
   for (let c=0;c<buffer.numberOfChannels;c++) {
@@ -158,19 +160,24 @@ function stopSound() {
   playSequence++;
   if (currentSource) { try { currentSource.stop(); } catch {} currentSource.disconnect(); currentSource=null; }
 }
+function startBuffer(context, buffer) {
+  const source=context.createBufferSource(); source.buffer=buffer; source.connect(output);
+  currentSource=source;
+  source.onended=()=>{source.disconnect();if(currentSource===source)currentSource=null;};
+  source.start(0);
+}
 async function playSound(item) {
   try {
     const keep=new Set(board.filter(item=>item.active!==false).map(item=>item.id));keep.add(item.id);keep.add('preview');
     for(const id of buffers.keys())if(!keep.has(id))buffers.delete(id);
     const context=audioEngine();
     // Resume inside the user gesture, before any decoding awaits.
-    const resume=context.resume(); stopSound(); const sequence=playSequence;
-    const buffer=await decodeSound(item); await resume;
+    const resume=context.state==='running'?null:context.resume(); stopSound(); const sequence=playSequence;
+    const cached=buffers.get(item.id);
+    if (cached) { if (resume) resume.catch(()=>{}); startBuffer(context,cached); return; }
+    const buffer=await decodeSound(item); if (resume) await resume;
     if (sequence!==playSequence || document.hidden) return;
-    const source=context.createBufferSource(); source.buffer=buffer; source.connect(output);
-    currentSource=source;
-    source.onended=()=>{source.disconnect();if(currentSource===source)currentSource=null;};
-    source.start();
+    startBuffer(context,buffer);
   } catch { notify('This sound could not play. Open parent controls to record it again.'); }
 }
 function visual(item, url) {
