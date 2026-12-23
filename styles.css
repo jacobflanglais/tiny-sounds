@@ -28,8 +28,6 @@ dialog{border:1px solid #e2e2d6;border-radius:25px;background:var(--paper);color
  .sound-tile{border-radius:14px}
 }
 
-/* Leave the parent gear a clear corner without covering the last tile’s name. */
-.sound-tile:last-child:nth-child(even) .tile-content{padding-inline-end:64px}
 
 /* Preserve the whole family photo as tile aspect ratios change. */
 .sound-tile.has-photo img{object-fit:contain}
