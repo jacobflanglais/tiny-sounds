@@ -31,3 +31,8 @@ Replacements use dedicated sound effects rather than the previous ambient or his
 | Thunder | [Rain and thunder.ogg](https://commons.wikimedia.org/wiki/File:Rain_and_thunder.ogg) by User:Caesar | [Public domain](https://creativecommons.org/publicdomain/mark/1.0/) | 3.655 s; phrase repeated |
 | Applause | [Applause.ogg](https://commons.wikimedia.org/wiki/File:Applause.ogg) by Edit done by Sven Manguard Wha? from File:Pietro Mascagni - Cavalleria Rusticana - Intermezzo Sinfonico.ogg. | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | 0.92 s; four-second excerpt |
 | Racecar | [Formula 1 Racing](https://soundbible.com/2188-Formula-1-Racing.html) by Daniel Simion | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 12.485 s; four-second excerpt |
+
+## Bonus offline sounds
+
+Ten additional toddler-friendly sounds are bundled locally in `bonus-sounds.js` (Fire truck, Airplane, Boat horn, Doorbell, Xylophone, Lullaby, Boing, Bubbles, Sparkle, and Whistle). These are original synthesized clips generated locally as mono 32 kHz MP3 at 48 kbps and released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Adding a bonus sound saves it as a regular custom button so it stays compatible with existing private device sync.
+

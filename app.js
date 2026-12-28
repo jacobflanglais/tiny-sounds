@@ -2,15 +2,37 @@
 const $ = (selector) => document.querySelector(selector);
 const COLORS = ['#e1e9c9', '#edd9ca', '#f1e5b8', '#cbdde4', '#e2d6e8', '#d6e5dc'];
 // Keep the play surface small; the parent collection holds 25 defaults + 25 custom sounds.
-const MAX_BUTTONS = 12, MAX_CUSTOM = 25;
+const MAX_BUTTONS = 12, MAX_CUSTOM = 25, MAX_EXTRA_CLIPS = 2;
 const DB_NAME = 'tiny-sounds';
+const DEFAULT_PREFS = Object.freeze({
+  tapFeedback: true,
+  fullScreenFlash: true,
+  tapAgainToStop: true,
+  chordMode: false,
+  calmMode: false,
+  highContrast: false,
+  maxVolume: 0.65,
+  spokenLabels: 'off',
+  ttsFallback: false
+});
+
 let db, boardRevision = 0, board = [], urls = [], initialized = false, storageOK = false;
-let audioContext, output, currentSource, playSequence = 0;
-let syncMeta = {owner:null,remoteRevision:0,dirty:false};
+let prefs = { ...DEFAULT_PREFS };
+let itemExtras = {};
+let customPresets = [];
+let audioContext, output, playSequence = 0;
+const activeSources = new Set();
+const clipCursors = new Map();
+let syncMeta = { owner: null, remoteRevision: 0, dirty: false };
 const buffers = new Map();
-let flashTimer, noticeTimer, editorSession = 0, draft = null, photoURL = null;
-let recorder = null, stream = null, recordTimer, recordStarted = 0, recordingPending = false, photoPending = false;
+let flashTimer, noticeTimer, editorSession = 0, draft = null, draftExtras = null, photoURL = null;
+let recorder = null, recorderTarget = null, stream = null, recordTimer, recordStarted = 0, recordingPending = false, photoPending = false;
 let saving = false, busyBoard = false, deleteId = null;
+let settingsTab = 'play', swapTarget = null;
+let findMode = false, findTargetId = null, findScore = 0, findTimer = null;
+let bedtimeEndsAt = 0, bedtimeInterval = null;
+let swRegistration = null, waitingWorker = null, hadController = Boolean(navigator.serviceWorker?.controller), refreshingApp = false;
+let currentWaveformBuffer = null;
 
 function notify(message) {
   $('#notice').textContent = message; $('#notice').hidden = false;
@@ -37,86 +59,163 @@ function readBoard() {
     const tx = db.transaction('state', 'readonly');
     const store = tx.objectStore('state');
     const request = store.get('board'), revision = store.get('revision'), meta = store.get('sync-meta');
-    tx.oncomplete = () => { boardRevision = revision.result || 0; syncMeta=meta.result || syncMeta; resolve(request.result); };
+    const savedPrefs = store.get('prefs'), savedExtras = store.get('item-extras'), savedPresets = store.get('custom-presets');
+    tx.oncomplete = () => {
+      boardRevision = revision.result || 0;
+      syncMeta = meta.result || syncMeta;
+      prefs = { ...DEFAULT_PREFS, ...(savedPrefs.result || {}) };
+      itemExtras = (savedExtras.result && typeof savedExtras.result === 'object') ? savedExtras.result : {};
+      customPresets = Array.isArray(savedPresets.result) ? savedPresets.result : [];
+      resolve(request.result);
+    };
     tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
-function writeBoard(next, options={}) {
+function writeBoard(next, options = {}) {
   TinyLibrary.assertLimits(next);
-  const expected=options.expectedRevision ?? boardRevision;
-  return new Promise((resolve,reject)=>{
-    if(!db||!storageOK)return reject(new Error('Device storage is unavailable. Enable site storage, then reopen the app.'));
-    const tx=db.transaction('state','readwrite'),store=tx.objectStore('state');
-    let conflict=false,nextMeta;
-    const meta=store.get('sync-meta'),revision=store.get('revision');
-    revision.onsuccess=()=>{
-      if((revision.result||0)!==expected){conflict=true;tx.abort();return;}
-      const latest=meta.result || syncMeta;
-      nextMeta=options.meta || (options.system?latest:{...latest,dirty:true});
-      store.put(next,'board');store.put(expected+1,'revision');store.put(nextMeta,'sync-meta');
-      if(options.backup)store.put(options.backup,'board-backup');
+  const expected = options.expectedRevision ?? boardRevision;
+  return new Promise((resolve, reject) => {
+    if (!db || !storageOK) return reject(new Error('Device storage is unavailable. Enable site storage, then reopen the app.'));
+    const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state');
+    let conflict = false, nextMeta;
+    const meta = store.get('sync-meta'), revision = store.get('revision');
+    revision.onsuccess = () => {
+      if ((revision.result || 0) !== expected) { conflict = true; tx.abort(); return; }
+      const latest = meta.result || syncMeta;
+      nextMeta = options.meta || (options.system ? latest : { ...latest, dirty: true });
+      store.put(next, 'board'); store.put(expected + 1, 'revision'); store.put(nextMeta, 'sync-meta');
+      if (options.backup) store.put(options.backup, 'board-backup');
     };
-    tx.oncomplete=()=>{boardRevision=expected+1;syncMeta=nextMeta;resolve();if(!options.system&&!options.meta)setTimeout(()=>window.TinySoundsSync?.localChanged(),0);};
-    tx.onerror=()=>reject(tx.error);
-    tx.onabort=()=>reject(conflict?Object.assign(new Error('Another window saved changes. Reopen this app before editing again so those changes are preserved.'),{code:'LOCAL_CHANGED'}):tx.error);
+    tx.oncomplete = () => { boardRevision = expected + 1; syncMeta = nextMeta; resolve(); if (!options.system && !options.meta) setTimeout(() => window.TinySoundsSync?.localChanged(), 0); };
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(conflict ? Object.assign(new Error('Another window saved changes. Reopen this app before editing again so those changes are preserved.'), { code: 'LOCAL_CHANGED' }) : tx.error);
   });
 }
 function storedValue(key, value) {
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction('state',value===undefined?'readonly':'readwrite'),store=tx.objectStore('state');
-    const req=value===undefined?store.get(key):store.put(value,key);
-    tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+  return new Promise((resolve, reject) => {
+    if (!db || !storageOK) { if (value === undefined) return resolve(undefined); return reject(new Error('Device storage is unavailable.')); }
+    const tx = db.transaction('state', value === undefined ? 'readonly' : 'readwrite'), store = tx.objectStore('state');
+    const req = value === undefined ? store.get(key) : store.put(value, key);
+    tx.oncomplete = () => resolve(req.result); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
+async function persistPrefs() {
+  applyThemePrefs();
+  updateOutputGain();
+  if (storageOK) await storedValue('prefs', prefs).catch(() => {});
+}
+async function persistExtras() {
+  if (storageOK) await storedValue('item-extras', itemExtras).catch(() => {});
+}
+async function persistPresets() {
+  if (storageOK) await storedValue('custom-presets', customPresets).catch(() => {});
+}
+function applyThemePrefs() {
+  document.documentElement.classList.toggle('high-contrast', Boolean(prefs.highContrast));
+  document.documentElement.classList.toggle('calm-mode', Boolean(prefs.calmMode));
+}
+function extrasFor(itemOrId) {
+  const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
+  return (id && itemExtras[id]) || {};
+}
+function effectiveColor(item) {
+  return extrasFor(item).colorOverride || item.color;
+}
+function effectiveEmoji(item) {
+  return extrasFor(item).emojiOverride || item.emoji || '☺';
+}
+function cloneExtras(ex = {}) {
+  return {
+    colorOverride: ex.colorOverride || null,
+    emojiOverride: ex.emojiOverride || null,
+    photoFrame: ex.photoFrame ? { zoom: ex.photoFrame.zoom || 1, x: ex.photoFrame.x || 0, y: ex.photoFrame.y || 0 } : null,
+    trimStart: typeof ex.trimStart === 'number' ? ex.trimStart : 0,
+    trimEnd: typeof ex.trimEnd === 'number' ? ex.trimEnd : 1,
+    volume: typeof ex.volume === 'number' ? ex.volume : 1,
+    extraClips: Array.isArray(ex.extraClips) ? ex.extraClips.map(c => ({ id: c.id || crypto.randomUUID(), audio: c.audio })) : [],
+    spokenLabel: ex.spokenLabel || null,
+    bonusKey: ex.bonusKey || null
+  };
+}
+function isFramed(frame) {
+  return Boolean(frame && (frame.zoom > 1.01 || Math.abs(frame.x || 0) > 0.01 || Math.abs(frame.y || 0) > 0.01));
+}
+function applyFrameStyle(img, frame) {
+  if (!isFramed(frame)) { img.classList.remove('framed'); img.style.transform = ''; return; }
+  img.classList.add('framed');
+  const z = Math.max(1, Math.min(3, frame.zoom || 1));
+  const x = Math.max(-1, Math.min(1, frame.x || 0)) * 35;
+  const y = Math.max(-1, Math.min(1, frame.y || 0)) * 35;
+  img.style.transform = `translate(${x}%, ${y}%) scale(${z})`;
+}
+
 const syncAdapter = {
-  snapshot:()=>({items:board,revision:boardRevision,meta:{...syncMeta}}),
-  busy:()=>saving||busyBoard||$('#editor').open||$('#delete-dialog').open||$('#swap-dialog').open,
-  backup:items=>storedValue('board-backup',items),
-  hasBackup:async()=>Boolean(await storedValue('board-backup')),
-  async replace(items,meta,expected,backup){
-    if(this.busy())throw Object.assign(new Error('Finish editing before downloading account changes.'),{code:'LOCAL_BUSY'});
-    await writeBoard(items,{meta,expectedRevision:expected,backup});
-    board=items;buffers.clear();stopSound();render();Promise.allSettled(board.filter(item=>item.active!==false).map(decodeSound));
+  snapshot: () => ({ items: board, revision: boardRevision, meta: { ...syncMeta } }),
+  busy: () => saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
+  backup: items => storedValue('board-backup', items),
+  hasBackup: async () => Boolean(await storedValue('board-backup')),
+  async replace(items, meta, expected, backup) {
+    if (this.busy()) throw Object.assign(new Error('Finish editing before downloading account changes.'), { code: 'LOCAL_BUSY' });
+    await writeBoard(items, { meta, expectedRevision: expected, backup });
+    board = items; buffers.clear(); stopSound(); render(); Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item)));
   },
-  async checkCurrent(expected){
-    return new Promise((resolve,reject)=>{
-      const tx=db.transaction('state','readonly'),store=tx.objectStore('state');
-      const revision=store.get('revision'),meta=store.get('sync-meta');
-      tx.oncomplete=()=>{
-        if((revision.result||0)!==boardRevision)return reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'),{code:'LOCAL_STALE'}));
-        if(expected!==undefined && expected!==(revision.result||0))return reject(Object.assign(new Error('Newer edits are waiting to sync.'),{code:'LOCAL_CHANGED'}));
-        syncMeta=meta.result || syncMeta;resolve();
+  async checkCurrent(expected) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('state', 'readonly'), store = tx.objectStore('state');
+      const revision = store.get('revision'), meta = store.get('sync-meta');
+      tx.oncomplete = () => {
+        if ((revision.result || 0) !== boardRevision) return reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'), { code: 'LOCAL_STALE' }));
+        if (expected !== undefined && expected !== (revision.result || 0)) return reject(Object.assign(new Error('Newer edits are waiting to sync.'), { code: 'LOCAL_CHANGED' }));
+        syncMeta = meta.result || syncMeta; resolve();
       };
-      tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+      tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   },
-  async markUploaded(uploadedRevision,owner,remoteRevision){
-    await new Promise((resolve,reject)=>{
-      const tx=db.transaction('state','readwrite'),store=tx.objectStore('state');let next,stale;
-      const revision=store.get('revision');
-      revision.onsuccess=()=>{
-        stale=(revision.result||0)!==boardRevision;
-        next={owner,remoteRevision,dirty:(revision.result||0)!==uploadedRevision};
-        store.put(next,'sync-meta');
+  async markUploaded(uploadedRevision, owner, remoteRevision) {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state'); let next, stale;
+      const revision = store.get('revision');
+      revision.onsuccess = () => {
+        stale = (revision.result || 0) !== boardRevision;
+        next = { owner, remoteRevision, dirty: (revision.result || 0) !== uploadedRevision };
+        store.put(next, 'sync-meta');
       };
-      tx.oncomplete=()=>{if(stale)reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'),{code:'LOCAL_STALE'}));else{syncMeta=next;resolve();}};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+      tx.oncomplete = () => { if (stale) reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'), { code: 'LOCAL_STALE' })); else { syncMeta = next; resolve(); } }; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   },
-  async restore(){
-    if(this.busy())throw new Error('Finish editing before restoring a previous board.');
-    const backup=await storedValue('board-backup');if(!backup)return;const previous=TinyLibrary.normalize(backup);
-    await writeBoard(previous,{backup:board});board=previous;buffers.clear();stopSound();render();Promise.allSettled(board.filter(item=>item.active!==false).map(decodeSound));
+  async restore() {
+    if (this.busy()) throw new Error('Finish editing before restoring a previous board.');
+    const backup = await storedValue('board-backup'); if (!backup) return; const previous = TinyLibrary.normalize(backup);
+    await writeBoard(previous, { backup: board }); board = previous; buffers.clear(); stopSound(); render(); Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item)));
   }
 };
 function storageMessage(error) {
   return error?.name === 'QuotaExceededError' ? 'This device is out of storage. Free some space and try again. Your saved board is unchanged.' : (error?.message || 'Could not save. Your saved board is unchanged. Please try again.');
 }
 
-const DEMO_KEYS = Object.fromEntries(TinyLibrary.definitions.map(item=>[item.emoji,item.key]));
-const DEMO_VERSIONS = Object.fromEntries(TinyLibrary.definitions.map(item=>[item.key,item.version]));
-const demoAudio=key=>TinyLibrary.audio(key);
-const defaultBoard=()=>TinyLibrary.starter();
-const upgradeDemoSounds=items=>TinyLibrary.normalize(items);
+const DEMO_KEYS = Object.fromEntries(TinyLibrary.definitions.map(item => [item.emoji, item.key]));
+const DEMO_VERSIONS = Object.fromEntries(TinyLibrary.definitions.map(item => [item.key, item.version]));
+const demoAudio = key => TinyLibrary.audio(key);
+const defaultBoard = () => TinyLibrary.starter();
+const upgradeDemoSounds = items => TinyLibrary.normalize(items);
+
+function targetOutputGain() {
+  const cap = Number(prefs.maxVolume) || 0.65;
+  const calmCap = prefs.calmMode ? Math.min(cap, 0.42) : cap;
+  if (bedtimeEndsAt > 0) {
+    const remainingMs = bedtimeEndsAt - Date.now();
+    if (remainingMs <= 0) return 0;
+    if (remainingMs < 30000) return calmCap * (remainingMs / 30000);
+  }
+  return Math.max(0.05, Math.min(0.85, calmCap));
+}
+function updateOutputGain() {
+  if (!audioContext || !output) return;
+  try {
+    output.gain.cancelScheduledValues(audioContext.currentTime);
+    output.gain.setTargetAtTime(targetOutputGain(), audioContext.currentTime, 0.08);
+  } catch { output.gain.value = targetOutputGain(); }
+}
 function audioEngine() {
   if (audioContext) return audioContext;
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
@@ -128,360 +227,1223 @@ function audioEngine() {
   compressor.attack.value = .003; compressor.release.value = .18;
   const cap = audioContext.createWaveShaper();
   const curve = new Float32Array(4096);
-  for (let i=0;i<curve.length;i++) curve[i] = .48*Math.tanh(2*(i*2/(curve.length-1)-1));
+  for (let i = 0; i < curve.length; i++) curve[i] = .48 * Math.tanh(2 * (i * 2 / (curve.length - 1) - 1));
   cap.curve = curve;
-  output = audioContext.createGain(); output.gain.value = .65;
+  output = audioContext.createGain(); output.gain.value = targetOutputGain();
   output.connect(compressor); compressor.connect(cap); cap.connect(audioContext.destination);
   return audioContext;
 }
-async function decodeSound(item) {
-  if (buffers.has(item.id)) return buffers.get(item.id);
-  const data = TinyLibrary.isLibrary(item) ? TinyLibrary.audioBytes(item.catalogKey) : await item.audio.arrayBuffer();
+async function decodeBlob(blob) {
+  const data = await blob.arrayBuffer();
   const buffer = await audioEngine().decodeAudioData(data);
+  return attenuateBuffer(buffer);
+}
+function attenuateBuffer(buffer) {
   // Attenuate loud recordings, never amplify quiet ones.
   let peak = 0;
-  for (let c=0;c<buffer.numberOfChannels;c++) {
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
     const channel = buffer.getChannelData(c);
-    for (let i=0;i<channel.length;i++) peak=Math.max(peak,Math.abs(channel[i]));
+    for (let i = 0; i < channel.length; i++) peak = Math.max(peak, Math.abs(channel[i]));
   }
-  if (peak>.7) for (let c=0;c<buffer.numberOfChannels;c++) {
-    const channel=buffer.getChannelData(c); for (let i=0;i<channel.length;i++) channel[i]*=.7/peak;
+  if (peak > .7) for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const channel = buffer.getChannelData(c); for (let i = 0; i < channel.length; i++) channel[i] *= .7 / peak;
   }
-  // Smooth every ending, including custom previews, without changing saved media.
-  // Short clips retain at least their first half at full level.
-  const fadeSamples = Math.min(Math.round(buffer.sampleRate*.5),Math.floor(buffer.length/2));
-  if(fadeSamples>1)for(let c=0;c<buffer.numberOfChannels;c++){
-    const channel=buffer.getChannelData(c),start=buffer.length-fadeSamples;
-    for(let i=0;i<fadeSamples;i++)channel[start+i]*=1-i/(fadeSamples-1);
-  }
-  buffers.set(item.id,buffer); return buffer;
+  return buffer;
+}
+async function decodeSound(item, cacheKey) {
+  const key = typeof cacheKey === 'string' && cacheKey ? cacheKey : item.id;
+  if (buffers.has(key)) return buffers.get(key);
+  let data;
+  if (item.bonusKey) data = TinyLibrary.bonusAudioBytes(item.bonusKey);
+  else if (TinyLibrary.isLibrary(item)) data = TinyLibrary.audioBytes(item.catalogKey);
+  else data = await item.audio.arrayBuffer();
+  const buffer = attenuateBuffer(await audioEngine().decodeAudioData(data));
+  buffers.set(key, buffer); return buffer;
+}
+function isTilePlaying(tileId) {
+  for (const entry of activeSources) if (entry.tileId === tileId) return true;
+  return false;
+}
+function updatePlayingClasses() {
+  document.querySelectorAll('.sound-tile[data-id]').forEach(tile => {
+    const playing = isTilePlaying(tile.dataset.id);
+    tile.classList.toggle('is-playing', playing);
+    tile.setAttribute('aria-pressed', String(playing));
+  });
+}
+function stopEntry(entry) {
+  if (!activeSources.has(entry)) return;
+  activeSources.delete(entry);
+  clearTimeout(entry.timer);
+  try {
+    const now = audioContext?.currentTime || 0;
+    entry.gain.gain.cancelScheduledValues(now);
+    entry.gain.gain.setValueAtTime(entry.gain.gain.value, now);
+    entry.gain.gain.linearRampToValueAtTime(0, now + 0.04);
+    entry.source.stop(now + 0.05);
+  } catch { try { entry.source.stop(); } catch {} }
+  setTimeout(() => { try { entry.source.disconnect(); entry.gain.disconnect(); } catch {} }, 80);
+}
+function stopTileSound(tileId) {
+  playSequence++;
+  for (const entry of [...activeSources]) if (entry.tileId === tileId) stopEntry(entry);
+  updatePlayingClasses();
 }
 function stopSound() {
   playSequence++;
-  if (currentSource) { try { currentSource.stop(); } catch {} currentSource.disconnect(); currentSource=null; }
+  for (const entry of [...activeSources]) stopEntry(entry);
+  try { window.speechSynthesis?.cancel(); } catch {}
+  updatePlayingClasses();
 }
-function startBuffer(context, buffer) {
-  const source=context.createBufferSource(); source.buffer=buffer; source.connect(output);
-  currentSource=source;
-  source.onended=()=>{source.disconnect();if(currentSource===source)currentSource=null;};
-  source.start(0);
+function startBufferWithGain(context, buffer, options = {}) {
+  const { tileId = null, startFrac = 0, endFrac = 1, volume = 1, onDone = null } = options;
+  const totalDur = buffer.duration;
+  const s = Math.max(0, Math.min(0.95, startFrac)) * totalDur;
+  const e = Math.max(s + 0.08, Math.min(1, endFrac) * totalDur);
+  const playDur = Math.max(0.05, Math.min(totalDur - s, e - s));
+  const fadeDur = Math.min(prefs.calmMode ? 1.2 : 0.5, playDur / 2);
+
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  const gain = context.createGain();
+  const vol = Math.max(0.1, Math.min(1.5, volume));
+  const now = context.currentTime;
+  gain.gain.setValueAtTime(vol, now);
+  if (fadeDur > 0.02) {
+    gain.gain.setValueAtTime(vol, now + Math.max(0, playDur - fadeDur));
+    gain.gain.linearRampToValueAtTime(0, now + playDur);
+  }
+  source.connect(gain);
+  gain.connect(output);
+  const entry = { source, gain, tileId, timer: null };
+  activeSources.add(entry);
+  updatePlayingClasses();
+
+  const finish = () => {
+    if (!activeSources.has(entry)) return;
+    activeSources.delete(entry);
+    clearTimeout(entry.timer);
+    try { source.disconnect(); gain.disconnect(); } catch {}
+    updatePlayingClasses();
+    if (onDone) onDone();
+  };
+  source.onended = finish;
+  entry.timer = setTimeout(finish, Math.ceil(playDur * 1000) + 120);
+  source.start(now, s, playDur);
+  return entry;
 }
-async function playSound(item) {
+function speakDeviceLabel(text) {
+  return new Promise(resolve => {
+    if (!window.speechSynthesis || !text) return resolve();
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = prefs.calmMode ? 0.85 : 0.96;
+      u.pitch = 1.05;
+      u.volume = Math.min(1, targetOutputGain() + 0.25);
+      u.onend = () => resolve();
+      u.onerror = () => resolve();
+      window.speechSynthesis.speak(u);
+      setTimeout(resolve, 2500);
+    } catch { resolve(); }
+  });
+}
+function playChime() {
   try {
-    const keep=new Set(board.filter(item=>item.active!==false).map(item=>item.id));keep.add(item.id);keep.add('preview');
-    for(const id of buffers.keys())if(!keep.has(id))buffers.delete(id);
-    const context=audioEngine();
-    // Resume inside the user gesture, before any decoding awaits.
-    const resume=context.state==='running'?null:context.resume(); stopSound(); const sequence=playSequence;
-    const cached=buffers.get(item.id);
-    if (cached) { if (resume) resume.catch(()=>{}); startBuffer(context,cached); return; }
-    const buffer=await decodeSound(item); if (resume) await resume;
-    if (sequence!==playSequence || document.hidden) return;
-    startBuffer(context,buffer);
+    const context = audioEngine();
+    if (context.state !== 'running') context.resume().catch(() => {});
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const now = context.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = context.createOscillator();
+      const g = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = now + i * 0.085;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.32, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(g); g.connect(output);
+      osc.start(t); osc.stop(t + 0.45);
+    });
+  } catch {}
+}
+async function playLabelClip(item, sequence, isCurrentSeq) {
+  const ex = extrasFor(item);
+  if (ex.spokenLabel instanceof Blob) {
+    try {
+      const key = `${item.id}:label`;
+      if (!buffers.has(key)) buffers.set(key, await decodeBlob(ex.spokenLabel));
+      if (!isCurrentSeq()) return;
+      const context = audioEngine();
+      await new Promise(resolve => {
+        startBufferWithGain(context, buffers.get(key), { tileId: item.id, volume: 1, onDone: resolve });
+      });
+    } catch {}
+  } else if (prefs.ttsFallback && item.name) {
+    await speakDeviceLabel(item.name);
+  }
+}
+function nextClipFor(item) {
+  const ex = extrasFor(item);
+  const extras = Array.isArray(ex.extraClips) ? ex.extraClips.filter(c => c?.audio instanceof Blob) : [];
+  if (!extras.length) return { cacheKey: item.id, blob: null, target: item, isExtra: false };
+  const total = 1 + extras.length;
+  const cursor = clipCursors.get(item.id) || 0;
+  clipCursors.set(item.id, (cursor + 1) % total);
+  updateClipDots(item.id, (cursor % total), total);
+  if (cursor === 0) return { cacheKey: item.id, blob: null, target: item, isExtra: false };
+  const chosen = extras[cursor - 1];
+  return { cacheKey: `${item.id}:extra:${chosen.id}`, blob: chosen.audio, target: { id: chosen.id, audio: chosen.audio }, isExtra: true };
+}
+function updateClipDots(tileId, activeIdx, total) {
+  const tile = document.querySelector(`.sound-tile[data-id="${tileId}"]`);
+  if (!tile) return;
+  const dots = tile.querySelectorAll('.clip-dots i');
+  if (dots.length === total) dots.forEach((d, i) => d.classList.toggle('active', i === activeIdx));
+}
+async function playSound(item, opts = {}) {
+  try {
+    if (opts.fromTile && prefs.tapAgainToStop && isTilePlaying(item.id) && !opts.ignoreStop) {
+      stopTileSound(item.id);
+      return;
+    }
+    const keep = new Set(board.filter(i => i.active !== false).map(i => i.id));
+    keep.add(item.id); keep.add('preview');
+    for (const key of buffers.keys()) {
+      const base = key.split(':')[0];
+      if (!keep.has(base)) buffers.delete(key);
+    }
+    const context = audioEngine();
+    const resume = context.state === 'running' ? null : context.resume();
+    if (!prefs.chordMode && !opts.keepOthers) stopSound();
+    const sequence = ++playSequence;
+    const isCurrentSeq = () => prefs.chordMode || sequence === playSequence;
+    const ex = opts.previewExtras || extrasFor(item);
+    const useLabel = !opts.skipLabels && prefs.spokenLabels !== 'off';
+    const clip = opts.forceMain ? { cacheKey: item.id, blob: null, target: item, isExtra: false } : nextClipFor(item);
+    const cached = !clip.blob && !opts.overrideBuffer ? buffers.get(clip.cacheKey) : null;
+    const playOpts = {
+      tileId: opts.noIndicator ? null : item.id,
+      startFrac: clip.isExtra ? 0 : (ex.trimStart || 0),
+      endFrac: clip.isExtra ? 1 : (typeof ex.trimEnd === 'number' ? ex.trimEnd : 1),
+      volume: typeof ex.volume === 'number' ? ex.volume : 1
+    };
+
+    if (cached && !useLabel) {
+      if (resume) resume.catch(() => {});
+      startBufferWithGain(context, cached, playOpts);
+      return;
+    }
+    if (resume) await resume;
+    if (!isCurrentSeq() || document.hidden) return;
+
+    if (useLabel && prefs.spokenLabels === 'before') {
+      await playLabelClip(item, sequence, isCurrentSeq);
+      if (!isCurrentSeq() || document.hidden) return;
+    }
+    let buffer = opts.overrideBuffer || cached;
+    if (!buffer) {
+      buffer = clip.blob ? await decodeBlob(clip.blob) : await decodeSound(clip.target, clip.cacheKey);
+      if (!opts.overrideBuffer && clip.cacheKey !== 'preview') buffers.set(clip.cacheKey, buffer);
+    }
+    if (!isCurrentSeq() || document.hidden) return;
+    await new Promise(resolve => {
+      startBufferWithGain(context, buffer, { ...playOpts, onDone: resolve });
+    });
+    if (useLabel && prefs.spokenLabels === 'after' && isCurrentSeq() && !document.hidden) {
+      await playLabelClip(item, sequence, isCurrentSeq);
+    }
   } catch { notify('This sound could not play. Open parent controls to record it again.'); }
 }
+
 function visual(item, url) {
-  if (url) { const img=document.createElement('img'); img.src=url; img.alt=''; img.draggable=false; return img; }
-  const emoji=document.createElement('span'); emoji.className='tile-emoji'; emoji.textContent=item.emoji || '☺'; return emoji;
+  if (url) {
+    const img = document.createElement('img');
+    img.src = url; img.alt = ''; img.draggable = false;
+    applyFrameStyle(img, extrasFor(item).photoFrame);
+    return img;
+  }
+  const emoji = document.createElement('span');
+  emoji.className = 'tile-emoji';
+  emoji.textContent = effectiveEmoji(item);
+  return emoji;
+}
+function animateTileTap(tile, event) {
+  if (!prefs.tapFeedback || !tile) return;
+  tile.classList.remove('just-tapped');
+  void tile.offsetWidth;
+  tile.classList.add('just-tapped');
+  const ring = document.createElement('span');
+  ring.className = 'tap-ring';
+  const rect = tile.getBoundingClientRect();
+  const x = event && typeof event.clientX === 'number' && event.clientX > 0 ? event.clientX - rect.left : rect.width / 2;
+  const y = event && typeof event.clientY === 'number' && event.clientY > 0 ? event.clientY - rect.top : rect.height / 2;
+  ring.style.left = `${x}px`; ring.style.top = `${y}px`;
+  tile.append(ring);
+  ring.addEventListener('animationend', () => ring.remove(), { once: true });
 }
 function flash(item, url) {
-  const el=$('#flash'); el.replaceChildren(visual(item,url)); el.style.setProperty('--tile-color',item.color);
-  el.hidden=false; clearTimeout(flashTimer); flashTimer=setTimeout(()=>{el.hidden=true;el.replaceChildren();},400);
+  if (!prefs.fullScreenFlash || prefs.calmMode) return;
+  const el = $('#flash');
+  el.replaceChildren(visual(item, url));
+  el.style.setProperty('--tile-color', effectiveColor(item));
+  el.hidden = false; clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.hidden = true; el.replaceChildren(); }, 360);
 }
-let settingsTab='play', swapTarget=null;
-const activeItems=()=>board.filter(item=>item.active!==false);
-const customItems=()=>board.filter(item=>!TinyLibrary.isLibrary(item));
-const renderPhotos=new Map();
-function photoFor(item){
-  if(!item.photo)return null;
-  if(!renderPhotos.has(item.id)){const url=URL.createObjectURL(item.photo);renderPhotos.set(item.id,url);urls.push(url);}
+function launchConfetti() {
+  const host = $('#confetti');
+  host.replaceChildren(); host.hidden = false;
+  const icons = ['⭐', '✨', '🎉', '💛', '🌟', '🎈'];
+  for (let i = 0; i < 16; i++) {
+    const s = document.createElement('span');
+    s.textContent = icons[i % icons.length];
+    s.style.left = `${5 + Math.random() * 90}%`;
+    s.style.animationDelay = `${Math.random() * 0.28}s`;
+    s.style.fontSize = `${20 + Math.random() * 16}px`;
+    host.append(s);
+  }
+  setTimeout(() => { host.hidden = true; host.replaceChildren(); }, 1800);
+}
+
+/* Find the sound mini-game */
+function startFindGame() {
+  const active = activeItems();
+  if (active.length < 2) { notify('Put at least 2 sounds on the play screen to play Find the sound.'); return; }
+  findMode = true; findScore = 0; findTargetId = null;
+  $('#find-bar').hidden = false;
+  $('#find-score').textContent = `⭐ ${findScore}`;
+  $('#find-prompt').textContent = 'Listen closely…';
+  $('#toggle-find').textContent = 'Stop game';
+  $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false;
+  stopSound();
+  nextFindRound(350);
+}
+function stopFindGame() {
+  findMode = false; findTargetId = null;
+  clearTimeout(findTimer);
+  $('#find-bar').hidden = true;
+  $('#toggle-find').textContent = 'Start game';
+}
+function nextFindRound(delay = 1200) {
+  clearTimeout(findTimer);
+  const active = activeItems();
+  if (!findMode || active.length < 2) { stopFindGame(); return; }
+  findTimer = setTimeout(() => {
+    if (!findMode) return;
+    const pool = active.length > 1 ? active.filter(i => i.id !== findTargetId) : active;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    findTargetId = chosen.id;
+    $('#find-prompt').textContent = 'Which tile made that sound?';
+    playSound(chosen, { noIndicator: true, skipLabels: true, ignoreStop: true });
+  }, delay);
+}
+function handleFindTap(item, tile, url) {
+  if (!findTargetId) return;
+  if (item.id === findTargetId) {
+    findScore++;
+    $('#find-score').textContent = `⭐ ${findScore}`;
+    $('#find-prompt').textContent = `Yay! It’s ${item.name}!`;
+    tile.classList.remove('found-burst'); void tile.offsetWidth; tile.classList.add('found-burst');
+    setTimeout(() => tile.classList.remove('found-burst'), 700);
+    stopSound();
+    playChime();
+    flash(item, url);
+    launchConfetti();
+    nextFindRound(1500);
+  } else {
+    tile.classList.remove('wrong-shake'); void tile.offsetWidth; tile.classList.add('wrong-shake');
+    $('#find-prompt').textContent = 'Try another tile!';
+    const target = board.find(i => i.id === findTargetId);
+    if (target) setTimeout(() => { if (findMode && findTargetId === target.id) playSound(target, { noIndicator: true, skipLabels: true, ignoreStop: true }); }, 500);
+  }
+}
+$('#find-repeat').onclick = () => {
+  const target = board.find(i => i.id === findTargetId);
+  if (target) playSound(target, { noIndicator: true, skipLabels: true, ignoreStop: true });
+};
+$('#toggle-find').onclick = () => { if (findMode) { stopFindGame(); notify('Find the sound stopped.'); } else startFindGame(); };
+
+/* Bedtime auto-quiet timer */
+function setBedtimeTimer(minutes) {
+  clearInterval(bedtimeInterval);
+  const mins = Number(minutes) || 0;
+  if (mins <= 0) {
+    bedtimeEndsAt = 0;
+    $('#bedtime-status').textContent = 'Off';
+    $('#moon-dot').hidden = true;
+    updateOutputGain();
+    return;
+  }
+  bedtimeEndsAt = Date.now() + mins * 60000;
+  $('#moon-dot').hidden = false;
+  const tick = () => {
+    const left = Math.max(0, bedtimeEndsAt - Date.now());
+    if (left <= 0) {
+      clearInterval(bedtimeInterval);
+      bedtimeEndsAt = 0;
+      $('#pref-bedtime').value = '0';
+      $('#bedtime-status').textContent = 'Finished';
+      $('#moon-dot').hidden = true;
+      stopSound();
+      updateOutputGain();
+      notify('Bedtime timer finished — sounds paused.');
+      return;
+    }
+    const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+    $('#bedtime-status').textContent = `${mm}:${String(ss).padStart(2, '0')} left`;
+    if (left < 30000) updateOutputGain();
+  };
+  tick();
+  bedtimeInterval = setInterval(tick, 1000);
+}
+
+const activeItems = () => board.filter(item => item.active !== false);
+const customItems = () => board.filter(item => !TinyLibrary.isLibrary(item));
+const renderPhotos = new Map();
+function photoFor(item) {
+  if (!item.photo) return null;
+  if (!renderPhotos.has(item.id)) { const url = URL.createObjectURL(item.photo); renderPhotos.set(item.id, url); urls.push(url); }
   return renderPhotos.get(item.id);
 }
-function showSettingsTab(name,focus=false){
-  settingsTab=name;
-  for(const key of ['play','library','custom']){
-    const selected=key===name;$('#tab-'+key).setAttribute('aria-selected',String(selected));$('#tab-'+key).tabIndex=selected?0:-1;$('#panel-'+key).hidden=!selected;
+function showSettingsTab(name, focus = false) {
+  settingsTab = name;
+  for (const key of ['play', 'library', 'custom', 'settings']) {
+    const selected = key === name;
+    $('#tab-' + key).setAttribute('aria-selected', String(selected));
+    $('#tab-' + key).tabIndex = selected ? 0 : -1;
+    $('#panel-' + key).hidden = !selected;
   }
-  const counts=TinyLibrary.counts(board);
-  $('#settings-heading').textContent={play:'On the play screen',library:'The sound library',custom:'Your recordings'}[name];
-  $('#count').textContent=name==='play'?`${counts.active} / 12`:name==='library'?'25 included':`${counts.custom} / 25`;
-  $('#collection-helper').textContent={play:'Keep 12 favorites on play. Swap them whenever you like.',library:'25 familiar sounds, ready to play. All available offline.',custom:'Save your family favorites here, even when the play screen is full.'}[name];
-  if(focus)$('#tab-'+name).focus();
+  const counts = TinyLibrary.counts(board);
+  $('#settings-heading').textContent = { play: 'On the play screen', library: 'The sound library', custom: 'Your recordings', settings: 'Modes & settings' }[name];
+  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'library' ? '35 included' : name === 'custom' ? `${counts.custom} / 25` : 'Customizable';
+  $('#collection-helper').textContent = {
+    play: 'Keep 12 favorites on play. Swap them whenever you like.',
+    library: '25 classic sounds + 10 bonus offline sounds. All ready offline.',
+    custom: 'Save your family favorites here, even when the play screen is full.',
+    settings: 'Switch themes, play Find the sound, adjust volume, or back up your board.'
+  }[name];
+  if (name === 'settings') renderSettingsPanel();
+  if (focus) $('#tab-' + name).focus();
 }
-function requestDelete(item){
-  if(TinyLibrary.isLibrary(item))return;
-  deleteId=item.id;$('#delete-description').textContent=`Delete “${item.name}” from your collection and synced devices?`;
-  $('#delete-error').hidden=true;$('#delete-dialog').showModal();$('#keep').focus();
+function requestDelete(item) {
+  if (TinyLibrary.isLibrary(item)) return;
+  deleteId = item.id; $('#delete-description').textContent = `Delete “${item.name}” from your collection and synced devices?`;
+  $('#delete-error').hidden = true; $('#delete-dialog').showModal(); $('#keep').focus();
 }
-function render(){
-  urls.forEach(url=>URL.revokeObjectURL(url));urls=[];renderPhotos.clear();
-  const grid=$('#grid'),list=$('#edit-list'),active=activeItems();grid.replaceChildren();list.replaceChildren();
-  grid.style.setProperty('--rows',Math.max(1,Math.ceil(active.length/2)));
-  active.forEach((item,index)=>{
-    const url=photoFor(item),tile=document.createElement('button');tile.type='button';tile.className='sound-tile'+(url?' has-photo':'');
-    tile.style.setProperty('--tile-color',item.color);tile.setAttribute('aria-label',`Play ${item.name}`);
-    const content=document.createElement('span');content.className='tile-content';content.append(visual(item,url));
-    const name=document.createElement('span');name.className='tile-name';name.textContent=item.name;content.append(name);tile.append(content);
-    tile.addEventListener('pointerdown',event=>{if(event.button!==0||event.isPrimary===false)return;event.preventDefault();flash(item,url);playSound(item);});
-    tile.addEventListener('click',event=>{if(event.detail===0){flash(item,url);playSound(item);}});grid.append(tile);
-    const card=document.createElement('article');card.className='edit-card';card.dataset.id=item.id;card.style.setProperty('--tile-color',item.color);
-    const edit=document.createElement('button');edit.type='button';edit.className='card-edit';edit.setAttribute('aria-label',`Edit ${item.name}`);
-    const thumb=document.createElement('span');thumb.className='card-thumb';thumb.append(visual(item,url));
-    const title=document.createElement('span');title.className='card-title';title.textContent=item.name;
-    const detail=document.createElement('span');detail.className='card-detail';detail.textContent=TinyLibrary.isLibrary(item)?'From the sound library':'Made by your family';
-    edit.append(thumb,title,detail);edit.onclick=()=>openEditor(item);edit.disabled=TinyLibrary.isLibrary(item)&&customItems().length>=MAX_CUSTOM;edit.title=edit.disabled?'Remove a custom recording to make room for a personalized copy.':'';card.append(edit);
-    const controls=document.createElement('div');controls.className='card-controls';
-    const handle=iconButton('⠿',`Drag ${item.name} to reorder`);handle.classList.add('drag-handle');handle.addEventListener('pointerdown',event=>startDrag(event,item.id,card));
-    const move=document.createElement('div');move.className='move-controls';const up=iconButton('←',`Move ${item.name} up`),down=iconButton('→',`Move ${item.name} down`);
-    up.disabled=index===0;down.disabled=index===active.length-1;up.onclick=()=>reorder(item.id,index-1);down.onclick=()=>reorder(item.id,index+1);move.append(up,down);
-    const remove=iconButton('−',`Remove ${item.name} from play`);remove.onclick=()=>togglePlay(item.id);controls.append(handle,move,remove);card.append(controls);list.append(card);
+function render() {
+  urls.forEach(url => URL.revokeObjectURL(url)); urls = []; renderPhotos.clear();
+  applyThemePrefs();
+  const grid = $('#grid'), list = $('#edit-list'), active = activeItems(); grid.replaceChildren(); list.replaceChildren();
+  grid.style.setProperty('--rows', Math.max(1, Math.ceil(active.length / 2)));
+  active.forEach((item, index) => {
+    const url = photoFor(item), color = effectiveColor(item);
+    const tile = document.createElement('button');
+    tile.type = 'button'; tile.className = 'sound-tile' + (url ? ' has-photo' : '');
+    tile.dataset.id = item.id;
+    tile.style.setProperty('--tile-color', color);
+    tile.setAttribute('aria-label', `Play ${item.name}`);
+    tile.setAttribute('aria-pressed', String(isTilePlaying(item.id)));
+    const content = document.createElement('span'); content.className = 'tile-content'; content.append(visual(item, url));
+    const name = document.createElement('span'); name.className = 'tile-name'; name.textContent = item.name; content.append(name);
+    tile.append(content);
+    const indicator = document.createElement('span'); indicator.className = 'play-indicator'; indicator.setAttribute('aria-hidden', 'true');
+    indicator.innerHTML = '<i></i><i></i><i></i>'; tile.append(indicator);
+    const extrasCount = (extrasFor(item).extraClips || []).filter(c => c?.audio instanceof Blob).length;
+    if (extrasCount > 0) {
+      const dots = document.createElement('span'); dots.className = 'clip-dots'; dots.setAttribute('aria-hidden', 'true');
+      const cur = (clipCursors.get(item.id) || 0) % (1 + extrasCount);
+      for (let i = 0; i < 1 + extrasCount; i++) {
+        const dot = document.createElement('i'); if (i === cur) dot.className = 'active'; dots.append(dot);
+      }
+      tile.append(dots);
+    }
+    const triggerTap = (event) => {
+      animateTileTap(tile, event);
+      if (findMode) { handleFindTap(item, tile, url); return; }
+      const wasPlaying = prefs.tapAgainToStop && isTilePlaying(item.id);
+      if (!wasPlaying) flash(item, url);
+      playSound(item, { fromTile: true });
+    };
+    tile.addEventListener('pointerdown', event => { if (event.button !== 0 || event.isPrimary === false) return; event.preventDefault(); triggerTap(event); });
+    tile.addEventListener('click', event => { if (event.detail === 0) triggerTap(event); });
+    grid.append(tile);
+
+    const card = document.createElement('article'); card.className = 'edit-card'; card.dataset.id = item.id; card.style.setProperty('--tile-color', color);
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'card-edit'; edit.setAttribute('aria-label', `Edit ${item.name}`);
+    const thumb = document.createElement('span'); thumb.className = 'card-thumb'; thumb.append(visual(item, url));
+    const title = document.createElement('span'); title.className = 'card-title'; title.textContent = item.name;
+    const detail = document.createElement('span'); detail.className = 'card-detail';
+    const metaParts = [TinyLibrary.isLibrary(item) ? 'Sound library' : 'Custom'];
+    if (extrasCount > 0) metaParts.push(`${1 + extrasCount} clips`);
+    if (extrasFor(item).spokenLabel) metaParts.push('Label');
+    detail.textContent = metaParts.join(' · ');
+    edit.append(thumb, title, detail); edit.onclick = () => openEditor(item); card.append(edit);
+    const controls = document.createElement('div'); controls.className = 'card-controls';
+    const handle = iconButton('⠿', `Drag ${item.name} to reorder`); handle.classList.add('drag-handle'); handle.addEventListener('pointerdown', event => startDrag(event, item.id, card));
+    const move = document.createElement('div'); move.className = 'move-controls'; const up = iconButton('←', `Move ${item.name} up`), down = iconButton('→', `Move ${item.name} down`);
+    up.disabled = index === 0; down.disabled = index === active.length - 1; up.onclick = () => reorder(item.id, index - 1); down.onclick = () => reorder(item.id, index + 1); move.append(up, down);
+    const remove = iconButton('−', `Remove ${item.name} from play`); remove.onclick = () => togglePlay(item.id); controls.append(handle, move, remove); card.append(controls); list.append(card);
   });
-  if(!active.length){const empty=document.createElement('p');empty.className='empty-play';empty.innerHTML='<span aria-hidden="true">✳</span>Hold the gear to choose sounds for play.';grid.append(empty);list.textContent='Choose favorites from Sound library or Your recordings.';}
-  $('#active-tab-count').textContent=active.length;$('#custom-tab-count').textContent=customItems().length;
-  $('#add').disabled=!storageOK||customItems().length>=MAX_CUSTOM;$('#add').title=customItems().length>=MAX_CUSTOM?'Your 25 custom sound spaces are full. Remove a recording to add another.':'';
-  renderSavedCollections();showSettingsTab(settingsTab);
-  const keep=new Set(active.map(item=>item.id));keep.add('preview');for(const id of buffers.keys())if(!keep.has(id))buffers.delete(id);
+  if (!active.length) { const empty = document.createElement('p'); empty.className = 'empty-play'; empty.innerHTML = '<span aria-hidden="true">✳</span>Hold the gear to choose sounds for play.'; grid.append(empty); list.textContent = 'Choose favorites from Sound library or Your recordings.'; }
+  $('#active-tab-count').textContent = active.length; $('#custom-tab-count').textContent = customItems().length;
+  $('#add').disabled = !storageOK || customItems().length >= MAX_CUSTOM; $('#add').title = customItems().length >= MAX_CUSTOM ? 'Your 25 custom sound spaces are full. Remove a recording to add another.' : '';
+  renderSavedCollections(); showSettingsTab(settingsTab);
+  const keep = new Set(active.map(item => item.id)); keep.add('preview');
+  for (const key of buffers.keys()) { if (!keep.has(key.split(':')[0])) buffers.delete(key); }
 }
-function savedCard(item,library){
-  const card=document.createElement('article');card.className='saved-card';card.dataset.id=item.id;card.style.setProperty('--tile-color',item.color);
-  const preview=document.createElement('button');preview.type='button';preview.className='saved-preview';preview.setAttribute('aria-label',`Preview ${item.name}`);const image=visual(item,photoFor(item));if(image.tagName==='IMG')image.loading='lazy';preview.append(image);preview.onclick=()=>{$('#library-preview-status').textContent=`Previewing ${item.name}`;playSound(item);};
-  const title=document.createElement('h3');title.className='saved-name';title.textContent=item.name;
-  const subtitle=document.createElement('p');subtitle.className='saved-detail';subtitle.textContent=item.active!==false?'On the play screen':library?TinyLibrary.byKey.get(item.catalogKey).category:'Saved in your collection';
-  const toggle=document.createElement('button');toggle.type='button';toggle.className='saved-toggle'+(item.active!==false?' selected':'');toggle.setAttribute('aria-label',`Use ${item.name} on play screen`);toggle.setAttribute('aria-pressed',String(item.active!==false));toggle.textContent=item.active!==false?'✓ On play':'+ Add to play';toggle.disabled=!storageOK;toggle.onclick=()=>togglePlay(item.id);
-  const actions=document.createElement('div');actions.className='saved-actions';
-  const edit=document.createElement('button');edit.type='button';edit.className='text-button';edit.textContent=library?'Make it yours':'Edit';edit.setAttribute('aria-label',`${library?'Customize':'Edit'} ${item.name}`);edit.onclick=()=>openEditor(item);edit.disabled=library&&customItems().length>=MAX_CUSTOM;edit.title=edit.disabled?'Remove a custom recording to make room for a personalized copy.':'';actions.append(edit);
-  if(!library){const remove=iconButton('×',`Delete ${item.name}`);remove.onclick=()=>requestDelete(item);actions.append(remove);}
-  card.append(preview,title,subtitle,toggle,actions);return card;
+function savedCard(item, library) {
+  const card = document.createElement('article'); card.className = 'saved-card'; card.dataset.id = item.id; card.style.setProperty('--tile-color', effectiveColor(item));
+  const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${item.name}`);
+  const image = visual(item, photoFor(item)); if (image.tagName === 'IMG') image.loading = 'lazy'; preview.append(image);
+  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${item.name}`; playSound(item); };
+  const title = document.createElement('h3'); title.className = 'saved-name'; title.textContent = item.name;
+  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = item.active !== false ? 'On the play screen' : library ? TinyLibrary.byKey.get(item.catalogKey).category : 'Saved in your collection';
+  const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'saved-toggle' + (item.active !== false ? ' selected' : ''); toggle.setAttribute('aria-label', `Use ${item.name} on play screen`); toggle.setAttribute('aria-pressed', String(item.active !== false)); toggle.textContent = item.active !== false ? '✓ On play' : '+ Add to play'; toggle.disabled = !storageOK; toggle.onclick = () => togglePlay(item.id);
+  const actions = document.createElement('div'); actions.className = 'saved-actions';
+  const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'text-button'; edit.textContent = library ? 'Customize' : 'Edit'; edit.setAttribute('aria-label', `${library ? 'Customize' : 'Edit'} ${item.name}`); edit.onclick = () => openEditor(item); actions.append(edit);
+  if (!library) { const remove = iconButton('×', `Delete ${item.name}`); remove.onclick = () => requestDelete(item); actions.append(remove); }
+  card.append(preview, title, subtitle, toggle, actions); return card;
 }
-function renderSavedCollections(){
-  const list=$('#library-list'),custom=$('#custom-list');list.replaceChildren();custom.replaceChildren();
-  const query=$('#library-search').value.trim().toLowerCase(),category=$('#library-category').value;
-  for(const definition of TinyLibrary.definitions){
-    if(query&&!definition.name.toLowerCase().includes(query))continue;if(category!=='All'&&definition.category!==category)continue;
-    const item=board.find(item=>TinyLibrary.isLibrary(item)&&item.catalogKey===definition.key);if(item)list.append(savedCard(item,true));
+function bonusCard(def) {
+  const existing = board.find(item => !TinyLibrary.isLibrary(item) && (extrasFor(item).bonusKey === def.key || (item.name === def.name && item.emoji === def.emoji && !item.photo)));
+  if (existing) return savedCard(existing, false);
+  const card = document.createElement('article'); card.className = 'saved-card'; card.style.setProperty('--tile-color', def.color);
+  const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${def.name}`);
+  const emoji = document.createElement('span'); emoji.className = 'tile-emoji'; emoji.textContent = def.emoji; preview.append(emoji);
+  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${def.name}`; playSound({ id: `bonus-${def.key}`, name: def.name, bonusKey: def.key }); };
+  const title = document.createElement('h3'); title.className = 'saved-name'; title.textContent = def.name;
+  const tag = document.createElement('span'); tag.className = 'bonus-tag'; tag.textContent = 'BONUS'; title.append(tag);
+  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = def.category;
+  const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'saved-toggle'; toggle.textContent = '+ Add to play'; toggle.disabled = !storageOK || customItems().length >= MAX_CUSTOM;
+  toggle.onclick = async () => {
+    if (customItems().length >= MAX_CUSTOM) { notify('Your 25 custom sound spaces are full. Delete a recording to add this bonus sound.'); return; }
+    const item = TinyLibrary.createBonus(def.key, false);
+    itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: def.key };
+    await persistExtras();
+    const shouldActivate = activeItems().length < MAX_BUTTONS;
+    if (shouldActivate) item.active = true;
+    const ok = await commitCollection([...board, item]);
+    if (ok) {
+      if (shouldActivate) notify(`${def.name} added to play!`);
+      else openSwap(item);
+    }
+  };
+  card.append(preview, title, subtitle, toggle);
+  return card;
+}
+function renderSavedCollections() {
+  const list = $('#library-list'), custom = $('#custom-list'); list.replaceChildren(); custom.replaceChildren();
+  const query = $('#library-search').value.trim().toLowerCase(), category = $('#library-category').value;
+  for (const definition of TinyLibrary.definitions) {
+    if (query && !definition.name.toLowerCase().includes(query)) continue;
+    if (category !== 'All' && definition.category !== category) continue;
+    const item = board.find(i => TinyLibrary.isLibrary(i) && i.catalogKey === definition.key);
+    if (item) list.append(savedCard(item, true));
   }
-  if(!list.childElementCount)list.textContent='No familiar sounds found. Try another name or category.';
-  for(const item of customItems())custom.append(savedCard(item,false));
-  if(!custom.childElementCount)custom.textContent='Your family sounds will live here. Add a photo and a recording to get started.';
+  for (const def of TinyLibrary.bonusDefinitions) {
+    if (query && !def.name.toLowerCase().includes(query)) continue;
+    if (category !== 'All' && def.category !== category) continue;
+    list.append(bonusCard(def));
+  }
+  if (!list.childElementCount) list.textContent = 'No familiar sounds found. Try another name or category.';
+  for (const item of customItems()) custom.append(savedCard(item, false));
+  if (!custom.childElementCount) custom.textContent = 'Your family sounds will live here. Add a photo or emoji and a recording to get started.';
 }
-function iconButton(text,label){const el=document.createElement('button');el.type='button';el.className='icon-button';el.textContent=text;el.setAttribute('aria-label',label);return el;}
-async function commitCollection(next){
-  if(busyBoard||saving)return;busyBoard=true;
-  try{await writeBoard(next);board=next;render();Promise.allSettled(activeItems().map(decodeSound));return true;}
-  catch(error){notify(storageMessage(error));return false;}finally{busyBoard=false;}
+function renderSettingsPanel() {
+  $('#pref-tap-feedback').checked = Boolean(prefs.tapFeedback);
+  $('#pref-fullscreen-flash').checked = Boolean(prefs.fullScreenFlash);
+  $('#pref-tap-stop').checked = Boolean(prefs.tapAgainToStop);
+  $('#pref-chord-mode').checked = Boolean(prefs.chordMode);
+  $('#pref-calm-mode').checked = Boolean(prefs.calmMode);
+  $('#pref-high-contrast').checked = Boolean(prefs.highContrast);
+  $('#pref-max-volume').value = Math.round((prefs.maxVolume || 0.65) * 100);
+  $('#max-volume-val').textContent = `${$('#pref-max-volume').value}%`;
+  $('#pref-spoken-labels').value = prefs.spokenLabels || 'off';
+  $('#pref-tts-fallback').checked = Boolean(prefs.ttsFallback);
+  $('#toggle-find').textContent = findMode ? 'Stop game' : 'Start game';
+
+  const host = $('#preset-list'); host.replaceChildren();
+  for (const p of TinyLibrary.presets) {
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'preset-card';
+    btn.innerHTML = `<span class="preset-emoji">${p.emoji}</span><span class="preset-name"></span><span class="preset-desc"></span>`;
+    btn.querySelector('.preset-name').textContent = p.name;
+    btn.querySelector('.preset-desc').textContent = p.description;
+    btn.onclick = () => applyPreset(p);
+    host.append(btn);
+  }
+  for (const p of customPresets) {
+    const wrap = document.createElement('div'); wrap.style.position = 'relative';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'preset-card'; btn.style.width = '100%';
+    btn.innerHTML = `<span class="preset-emoji"></span><span class="preset-name"></span><span class="preset-desc"></span>`;
+    btn.querySelector('.preset-emoji').textContent = p.emoji || '⭐';
+    btn.querySelector('.preset-name').textContent = p.name;
+    btn.querySelector('.preset-desc').textContent = `${(p.ids || []).length} saved tiles`;
+    btn.onclick = () => applyCustomPreset(p);
+    const del = iconButton('×', `Delete preset ${p.name}`); del.classList.add('preset-del');
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      customPresets = customPresets.filter(x => x.id !== p.id);
+      await persistPresets();
+      renderSettingsPanel();
+    };
+    wrap.append(btn, del); host.append(wrap);
+  }
 }
-async function reorder(id,target){
-  const active=activeItems(),from=active.findIndex(item=>item.id===id);if(from<0||from===target||target<0||target>=active.length)return;
-  active.splice(target,0,active.splice(from,1)[0]);let index=0;await commitCollection(board.map(item=>item.active!==false?active[index++]:item));
+async function applyPreset(preset) {
+  if (busyBoard || saving) return;
+  let working = [...board];
+  let targetIds = [];
+  if (preset.familyOnly) {
+    targetIds = working.filter(item => !TinyLibrary.isLibrary(item) && item.photo).slice(0, MAX_BUTTONS).map(i => i.id);
+    if (!targetIds.length) { notify('Add a custom sound with a photo first to use Family Faces.'); return; }
+  } else {
+    for (const key of (preset.keys || [])) {
+      const found = working.find(i => TinyLibrary.isLibrary(i) && i.catalogKey === key);
+      if (found) targetIds.push(found.id);
+    }
+    let addedBonus = false;
+    for (const bkey of (preset.bonusKeys || [])) {
+      const existing = working.find(i => !TinyLibrary.isLibrary(i) && extrasFor(i).bonusKey === bkey);
+      if (existing) { targetIds.push(existing.id); continue; }
+      if (targetIds.length < MAX_BUTTONS && working.filter(i => !TinyLibrary.isLibrary(i)).length < MAX_CUSTOM) {
+        const def = TinyLibrary.bonusByKey.get(bkey);
+        if (def) {
+          const item = TinyLibrary.createBonus(bkey, false);
+          itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: bkey };
+          working.push(item); targetIds.push(item.id); addedBonus = true;
+        }
+      }
+    }
+    if (addedBonus) await persistExtras();
+  }
+  const activeSet = new Set(targetIds.slice(0, MAX_BUTTONS));
+  const ordered = [];
+  for (const id of targetIds.slice(0, MAX_BUTTONS)) {
+    const it = working.find(x => x.id === id);
+    if (it) ordered.push({ ...it, active: true });
+  }
+  for (const it of working) if (!activeSet.has(it.id)) ordered.push({ ...it, active: false });
+  if (preset.calm) { prefs.calmMode = true; await persistPrefs(); }
+  if (await commitCollection(ordered)) notify(`Switched to ${preset.name}${preset.calm ? ' (calm mode on)' : ''}.`);
 }
-async function togglePlay(id){
-  if(busyBoard||saving)return;const item=board.find(item=>item.id===id);if(!item)return;
-  if(item.active!==false){await commitCollection(board.map(old=>old.id===id?{...old,active:false}:old));return;}
-  if(activeItems().length>=MAX_BUTTONS){openSwap(item);return;}
-  await commitCollection([...board.filter(old=>old.id!==id),{...item,active:true}]);
+async function applyCustomPreset(preset) {
+  if (busyBoard || saving) return;
+  const ids = (preset.ids || []).filter(id => board.some(item => item.id === id)).slice(0, MAX_BUTTONS);
+  if (!ids.length) { notify('None of the sounds in this preset exist on your board anymore.'); return; }
+  const set = new Set(ids);
+  const next = [
+    ...ids.map(id => ({ ...board.find(item => item.id === id), active: true })),
+    ...board.filter(item => !set.has(item.id)).map(item => ({ ...item, active: false }))
+  ];
+  if (await commitCollection(next)) notify(`Switched to “${preset.name}”.`);
 }
-function openSwap(item){
-  swapTarget=item.id;$('#swap-title').textContent=`Make room for ${item.name}`;$('#swap-description').textContent='Choose a sound to swap out. It stays in your collection for another day.';$('#swap-error').hidden=true;
-  const options=$('#swap-options');options.replaceChildren();
-  for(const current of activeItems()){
-    const button=document.createElement('button');button.type='button';button.className='swap-option';button.style.setProperty('--tile-color',current.color);button.setAttribute('aria-label',`Replace ${current.name} with ${item.name}`);button.append(visual(current,photoFor(current)));const label=document.createElement('span');label.textContent=current.name;button.append(label);
-    button.onclick=async()=>{
-      if(busyBoard)return;const target=board.find(old=>old.id===swapTarget);if(!target)return;
-      const next=board.filter(old=>old.id!==target.id).map(old=>old.id===current.id?{...old,active:false}:old),index=next.findIndex(old=>old.id===current.id);next.splice(index,0,{...target,active:true});
-      if(await commitCollection(next)){$('#swap-dialog').close();swapTarget=null;notify(`${item.name} is on play. ${current.name} is saved in your collection.`);}
-    };options.append(button);
+$('#save-preset-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('#preset-name').value.trim();
+  const active = activeItems();
+  if (!name) { notify('Enter a name for this preset.'); return; }
+  if (!active.length) { notify('Put at least one sound on play first.'); return; }
+  customPresets.push({ id: crypto.randomUUID(), name, emoji: effectiveEmoji(active[0]), ids: active.map(i => i.id) });
+  await persistPresets();
+  $('#preset-name').value = '';
+  renderSettingsPanel();
+  notify(`Saved preset “${name}”.`);
+};
+
+function iconButton(text, label) { const el = document.createElement('button'); el.type = 'button'; el.className = 'icon-button'; el.textContent = text; el.setAttribute('aria-label', label); return el; }
+async function commitCollection(next) {
+  if (busyBoard || saving) return false; busyBoard = true;
+  try { await writeBoard(next); board = next; render(); Promise.allSettled(activeItems().map(item => decodeSound(item))); return true; }
+  catch (error) { notify(storageMessage(error)); return false; } finally { busyBoard = false; }
+}
+async function reorder(id, target) {
+  const active = activeItems(), from = active.findIndex(item => item.id === id); if (from < 0 || from === target || target < 0 || target >= active.length) return;
+  active.splice(target, 0, active.splice(from, 1)[0]); let index = 0; await commitCollection(board.map(item => item.active !== false ? active[index++] : item));
+}
+async function togglePlay(id) {
+  if (busyBoard || saving) return; const item = board.find(item => item.id === id); if (!item) return;
+  if (item.active !== false) { await commitCollection(board.map(old => old.id === id ? { ...old, active: false } : old)); return; }
+  if (activeItems().length >= MAX_BUTTONS) { openSwap(item); return; }
+  await commitCollection([...board.filter(old => old.id !== id), { ...item, active: true }]);
+}
+function openSwap(item) {
+  swapTarget = item.id; $('#swap-title').textContent = `Make room for ${item.name}`; $('#swap-description').textContent = 'Choose a sound to swap out. It stays in your collection for another day.'; $('#swap-error').hidden = true;
+  const options = $('#swap-options'); options.replaceChildren();
+  for (const current of activeItems()) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'swap-option'; button.style.setProperty('--tile-color', effectiveColor(current)); button.setAttribute('aria-label', `Replace ${current.name} with ${item.name}`); button.append(visual(current, photoFor(current))); const label = document.createElement('span'); label.textContent = current.name; button.append(label);
+    button.onclick = async () => {
+      if (busyBoard) return; const target = board.find(old => old.id === swapTarget); if (!target) return;
+      const next = board.filter(old => old.id !== target.id).map(old => old.id === current.id ? { ...old, active: false } : old), index = next.findIndex(old => old.id === current.id); next.splice(index, 0, { ...target, active: true });
+      if (await commitCollection(next)) { $('#swap-dialog').close(); swapTarget = null; notify(`${item.name} is on play. ${current.name} is saved in your collection.`); }
+    }; options.append(button);
   }
   $('#swap-dialog').showModal();
 }
-function startDrag(event,id,card) {
-  if(event.button!==0 || busyBoard)return;
-  event.preventDefault();const handle=event.currentTarget;handle.setPointerCapture(event.pointerId);card.classList.add('dragging');
-  let target=null;
-  const move=e=>{
-    document.querySelectorAll('.drop-target').forEach(el=>el.classList.remove('drop-target'));
-    target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.edit-card');
-    if(target && target!==card)target.classList.add('drop-target');
+function startDrag(event, id, card) {
+  if (event.button !== 0 || busyBoard) return;
+  event.preventDefault(); const handle = event.currentTarget; handle.setPointerCapture(event.pointerId); card.classList.add('dragging');
+  let target = null;
+  const move = e => {
+    document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.edit-card');
+    if (target && target !== card) target.classList.add('drop-target');
   };
-  const finish=e=>{
-    handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',finish);handle.removeEventListener('pointercancel',cancel);
-    card.classList.remove('dragging');document.querySelectorAll('.drop-target').forEach(el=>el.classList.remove('drop-target'));
-    if(e.type==='pointerup'&&target&&target!==card)reorder(id,activeItems().findIndex(item=>item.id===target.dataset.id));
+  const finish = e => {
+    handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', finish); handle.removeEventListener('pointercancel', cancel);
+    card.classList.remove('dragging'); document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    if (e.type === 'pointerup' && target && target !== card) reorder(id, activeItems().findIndex(item => item.id === target.dataset.id));
   };
-  const cancel=e=>finish(e);
-  handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',cancel);
+  const cancel = e => finish(e);
+  handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', finish); handle.addEventListener('pointercancel', cancel);
 }
 
-let holdTimer,holdOrigin=null,holdPointer=null;
-function cancelHold() {clearTimeout(holdTimer);holdTimer=null;holdOrigin=null;holdPointer=null;$('#gear').classList.remove('holding');}
+/* Preferences bindings */
+for (const [id, key] of [
+  ['pref-tap-feedback', 'tapFeedback'],
+  ['pref-fullscreen-flash', 'fullScreenFlash'],
+  ['pref-tap-stop', 'tapAgainToStop'],
+  ['pref-chord-mode', 'chordMode'],
+  ['pref-calm-mode', 'calmMode'],
+  ['pref-high-contrast', 'highContrast'],
+  ['pref-tts-fallback', 'ttsFallback']
+]) {
+  $('#' + id).onchange = async (e) => { prefs[key] = Boolean(e.target.checked); if (key === 'chordMode' && !prefs.chordMode) stopSound(); await persistPrefs(); };
+}
+$('#pref-max-volume').oninput = (e) => {
+  const v = Number(e.target.value);
+  $('#max-volume-val').textContent = `${v}%`;
+  prefs.maxVolume = v / 100;
+  updateOutputGain();
+};
+$('#pref-max-volume').onchange = () => persistPrefs();
+$('#pref-spoken-labels').onchange = async (e) => { prefs.spokenLabels = e.target.value; await persistPrefs(); };
+$('#pref-bedtime').onchange = (e) => setBedtimeTimer(e.target.value);
+
+/* Export & import offline board backup (.json) */
+function blobToDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
+  });
+}
+async function dataURLToBlob(url) {
+  const res = await fetch(url); return await res.blob();
+}
+$('#export-board').onclick = async () => {
+  try {
+    $('#backup-status').textContent = 'Preparing backup file…';
+    const items = [];
+    for (const item of board) {
+      const lib = TinyLibrary.isLibrary(item);
+      items.push({
+        id: item.id, name: item.name, emoji: item.emoji, color: item.color,
+        demo: Boolean(item.demo), demoKey: item.demoKey || null, demoVersion: item.demoVersion || null,
+        kind: lib ? 'library' : 'custom', catalogKey: lib ? item.catalogKey : null, active: item.active !== false,
+        audio: lib ? { builtin: item.catalogKey } : (item.audio instanceof Blob ? { dataUrl: await blobToDataURL(item.audio) } : null),
+        photo: item.photo instanceof Blob ? { dataUrl: await blobToDataURL(item.photo) } : null
+      });
+    }
+    const serializedExtras = {};
+    for (const [id, ex] of Object.entries(itemExtras)) {
+      if (!board.some(i => i.id === id)) continue;
+      serializedExtras[id] = {
+        ...ex,
+        spokenLabel: ex.spokenLabel instanceof Blob ? { dataUrl: await blobToDataURL(ex.spokenLabel) } : null,
+        extraClips: await Promise.all((ex.extraClips || []).filter(c => c?.audio instanceof Blob).map(async c => ({ id: c.id, dataUrl: await blobToDataURL(c.audio) })))
+      };
+    }
+    const payload = { format: 'tiny-sounds-backup', version: 2, exportedAt: new Date().toISOString(), items, prefs, itemExtras: serializedExtras, customPresets };
+    const file = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a'); a.href = url; a.download = `tiny-sounds-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    $('#backup-status').textContent = `Exported ${items.length} sounds (${Math.round(file.size / 1024)} KB).`;
+  } catch (err) { $('#backup-status').textContent = `Export failed: ${err?.message || 'try again.'}`; }
+};
+$('#import-board').onclick = () => $('#import-file').click();
+$('#import-file').onchange = async (event) => {
+  const file = event.target.files[0]; event.target.value = ''; if (!file) return;
+  try {
+    if (file.size > 40 * 1024 * 1024) throw new Error('Backup file is larger than 40 MB.');
+    const data = JSON.parse(await file.text());
+    if (data?.format !== 'tiny-sounds-backup' || !Array.isArray(data.items)) throw new Error('Not a valid Tiny Sounds backup file.');
+    const restored = [];
+    for (const raw of data.items) {
+      const lib = raw.kind === 'library' && TinyLibrary.byKey.has(raw.catalogKey);
+      const audio = lib ? TinyLibrary.audio(raw.catalogKey) : (raw.audio?.dataUrl ? await dataURLToBlob(raw.audio.dataUrl) : null);
+      if (!audio) continue;
+      const photo = raw.photo?.dataUrl ? await dataURLToBlob(raw.photo.dataUrl) : null;
+      restored.push({ id: raw.id, name: raw.name, emoji: raw.emoji || '☺', color: raw.color || COLORS[0], demo: lib, demoKey: lib ? raw.catalogKey : null, demoVersion: lib ? TinyLibrary.byKey.get(raw.catalogKey).version : null, kind: lib ? 'library' : 'custom', catalogKey: lib ? raw.catalogKey : null, active: raw.active !== false, audio, photo });
+    }
+    const normalized = TinyLibrary.normalize(restored);
+    const nextExtras = {};
+    if (data.itemExtras && typeof data.itemExtras === 'object') {
+      for (const [id, ex] of Object.entries(data.itemExtras)) {
+        nextExtras[id] = {
+          colorOverride: ex.colorOverride || null,
+          emojiOverride: ex.emojiOverride || null,
+          photoFrame: ex.photoFrame || null,
+          trimStart: typeof ex.trimStart === 'number' ? ex.trimStart : 0,
+          trimEnd: typeof ex.trimEnd === 'number' ? ex.trimEnd : 1,
+          volume: typeof ex.volume === 'number' ? ex.volume : 1,
+          bonusKey: ex.bonusKey || null,
+          spokenLabel: ex.spokenLabel?.dataUrl ? await dataURLToBlob(ex.spokenLabel.dataUrl) : null,
+          extraClips: await Promise.all((ex.extraClips || []).filter(c => c?.dataUrl).map(async c => ({ id: c.id || crypto.randomUUID(), audio: await dataURLToBlob(c.dataUrl) })))
+        };
+      }
+    }
+    await writeBoard(normalized, { backup: board });
+    board = normalized;
+    if (data.prefs && typeof data.prefs === 'object') { prefs = { ...DEFAULT_PREFS, ...data.prefs }; await persistPrefs(); }
+    itemExtras = nextExtras; await persistExtras();
+    if (Array.isArray(data.customPresets)) { customPresets = data.customPresets; await persistPresets(); }
+    buffers.clear(); stopSound(); render(); Promise.allSettled(activeItems().map(item => decodeSound(item)));
+    $('#backup-status').textContent = `Imported ${board.length} sounds! Previous board saved as backup.`;
+    notify('Backup imported.');
+  } catch (err) { $('#backup-status').textContent = `Import failed: ${err?.message || 'invalid file.'}`; }
+};
+
+/* Gear hold & navigation */
+let holdTimer, holdOrigin = null, holdPointer = null;
+function cancelHold() { clearTimeout(holdTimer); holdTimer = null; holdOrigin = null; holdPointer = null; $('#gear').classList.remove('holding'); }
 function beginHold(event) {
-  if(!initialized || holdTimer)return;
-  if(event.type==='pointerdown'){
-    if(event.button!==0||event.isPrimary===false)return;
-    event.preventDefault();holdOrigin={x:event.clientX,y:event.clientY};holdPointer=event.pointerId;
-    // Synthetic events used by accessibility tools need not have an active pointer.
-    try{$('#gear').setPointerCapture(event.pointerId);}catch{}
+  if (!initialized || holdTimer) return;
+  if (event.type === 'pointerdown') {
+    if (event.button !== 0 || event.isPrimary === false) return;
+    event.preventDefault(); holdOrigin = { x: event.clientX, y: event.clientY }; holdPointer = event.pointerId;
+    try { $('#gear').setPointerCapture(event.pointerId); } catch {}
   }
-  $('#gear').classList.add('holding');holdTimer=setTimeout(()=>{
-    cancelHold();stopSound();$('#flash').hidden=true;$('#parents').hidden=false;$('#gear').hidden=true;$('#play').inert=true;$('#back').focus();
-  },3000);
+  $('#gear').classList.add('holding'); holdTimer = setTimeout(() => {
+    cancelHold(); stopSound(); $('#flash').hidden = true; $('#parents').hidden = false; $('#gear').hidden = true; $('#play').inert = true; $('#back').focus();
+    if (findMode) $('#toggle-find').textContent = 'Stop game';
+  }, 3000);
 }
-$('#gear').addEventListener('pointerdown',beginHold);
-$('#gear').addEventListener('pointermove',e=>{if(holdOrigin&&Math.hypot(e.clientX-holdOrigin.x,e.clientY-holdOrigin.y)>16)cancelHold();});
-for(const type of ['pointerup','pointercancel','lostpointercapture','blur'])$('#gear').addEventListener(type,cancelHold);
-$('#gear').addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();beginHold(e);}});
-$('#gear').addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')cancelHold();});
-$('#gear').addEventListener('contextmenu',e=>e.preventDefault());
-$('#back').onclick=()=>{$('#parents').hidden=true;$('#gear').hidden=false;$('#play').inert=false;stopSound();$('#gear').focus();};
-$('#add').onclick=()=>{showSettingsTab('custom');openEditor();};
-for(const [index,key] of ['play','library','custom'].entries()){
-  $('#tab-'+key).onclick=()=>showSettingsTab(key);
-  $('#tab-'+key).onkeydown=e=>{const keys=['play','library','custom'];let next;if(e.key==='ArrowRight')next=(index+1)%3;if(e.key==='ArrowLeft')next=(index+2)%3;if(e.key==='Home')next=0;if(e.key==='End')next=2;if(next!==undefined){e.preventDefault();showSettingsTab(keys[next],true);}};
+$('#gear').addEventListener('pointerdown', beginHold);
+$('#gear').addEventListener('pointermove', e => { if (holdOrigin && Math.hypot(e.clientX - holdOrigin.x, e.clientY - holdOrigin.y) > 16) cancelHold(); });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) $('#gear').addEventListener(type, cancelHold);
+$('#gear').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); beginHold(e); } });
+$('#gear').addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancelHold(); });
+$('#gear').addEventListener('contextmenu', e => e.preventDefault());
+$('#back').onclick = () => { $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false; stopSound(); $('#gear').focus(); if (findMode) nextFindRound(500); };
+$('#add').onclick = () => { showSettingsTab('custom'); openEditor(); };
+for (const [index, key] of ['play', 'library', 'custom', 'settings'].entries()) {
+  $('#tab-' + key).onclick = () => showSettingsTab(key);
+  $('#tab-' + key).onkeydown = e => {
+    const keys = ['play', 'library', 'custom', 'settings']; let next;
+    if (e.key === 'ArrowRight') next = (index + 1) % 4;
+    if (e.key === 'ArrowLeft') next = (index + 3) % 4;
+    if (e.key === 'Home') next = 0; if (e.key === 'End') next = 3;
+    if (next !== undefined) { e.preventDefault(); showSettingsTab(keys[next], true); }
+  };
 }
-$('#library-search').oninput=renderSavedCollections;$('#library-category').onchange=renderSavedCollections;
-$('#cancel-swap').onclick=()=>{if(!busyBoard)$('#swap-dialog').close();};$('#swap-dialog').addEventListener('cancel',e=>{if(busyBoard)e.preventDefault();});
+$('#library-search').oninput = renderSavedCollections; $('#library-category').onchange = renderSavedCollections;
+$('#cancel-swap').onclick = () => { if (!busyBoard) $('#swap-dialog').close(); }; $('#swap-dialog').addEventListener('cancel', e => { if (busyBoard) e.preventDefault(); });
 
-function updatePhotoPreview() {
-  if(photoURL)URL.revokeObjectURL(photoURL);photoURL=draft.photo?URL.createObjectURL(draft.photo):null;
-  $('#photo-preview').replaceChildren(visual(draft,photoURL));
+/* Editor: color picker, emoji picker, photo framing, trim/waveform, extra clips, spoken label */
+function renderPickers() {
+  const cp = $('#color-picker'); cp.replaceChildren();
+  const curColor = draftExtras?.colorOverride || draft?.color || COLORS[0];
+  for (const hex of TinyLibrary.palette) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'color-swatch';
+    b.style.background = hex; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `Color ${hex}`);
+    b.setAttribute('aria-checked', String(curColor.toLowerCase() === hex.toLowerCase()));
+    b.onclick = () => {
+      draft.color = hex;
+      draftExtras.colorOverride = hex;
+      $('#photo-preview').style.background = hex;
+      renderPickers();
+    };
+    cp.append(b);
+  }
+  const ep = $('#emoji-picker'); ep.replaceChildren();
+  const curEmoji = draftExtras?.emojiOverride || draft?.emoji || '☺';
+  for (const em of TinyLibrary.emojiChoices) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'emoji-choice';
+    b.textContent = em; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `Icon ${em}`);
+    b.setAttribute('aria-checked', String(curEmoji === em));
+    b.onclick = () => {
+      draft.emoji = em;
+      draftExtras.emojiOverride = em;
+      $('#emoji-input').value = em;
+      updatePhotoPreview();
+      renderPickers();
+    };
+    ep.append(b);
+  }
+  $('#emoji-input').value = curEmoji;
 }
+$('#emoji-input').oninput = (e) => {
+  const val = e.target.value.trim();
+  if (!val || !draft) return;
+  draft.emoji = val; draftExtras.emojiOverride = val;
+  updatePhotoPreview();
+};
+function updatePhotoPreview() {
+  if (photoURL) URL.revokeObjectURL(photoURL);
+  photoURL = draft.photo ? URL.createObjectURL(draft.photo) : null;
+  const box = $('#photo-preview');
+  box.style.background = draftExtras?.colorOverride || draft.color || COLORS[0];
+  if (photoURL) {
+    const img = document.createElement('img'); img.src = photoURL; img.alt = ''; img.draggable = false;
+    applyFrameStyle(img, draftExtras?.photoFrame);
+    box.replaceChildren(img); box.classList.add('has-image');
+    $('#photo-frame-controls').hidden = false; $('#clear-photo').hidden = false;
+    const z = draftExtras?.photoFrame?.zoom || 1;
+    $('#photo-zoom').value = z; $('#photo-zoom-val').textContent = `${z.toFixed(1)}×`;
+  } else {
+    const span = document.createElement('span'); span.textContent = draftExtras?.emojiOverride || draft.emoji || '☺';
+    box.replaceChildren(span); box.classList.remove('has-image');
+    $('#photo-frame-controls').hidden = true; $('#clear-photo').hidden = true;
+  }
+}
+$('#photo-zoom').oninput = (e) => {
+  if (!draftExtras) return;
+  const z = Number(e.target.value);
+  draftExtras.photoFrame = { ...(draftExtras.photoFrame || { x: 0, y: 0 }), zoom: z };
+  $('#photo-zoom-val').textContent = `${z.toFixed(1)}×`;
+  const img = $('#photo-preview img'); if (img) applyFrameStyle(img, draftExtras.photoFrame);
+};
+$('#photo-reset-frame').onclick = () => {
+  if (!draftExtras) return;
+  draftExtras.photoFrame = { zoom: 1, x: 0, y: 0 };
+  $('#photo-zoom').value = 1; $('#photo-zoom-val').textContent = '1.0×';
+  const img = $('#photo-preview img'); if (img) applyFrameStyle(img, draftExtras.photoFrame);
+};
+$('#clear-photo').onclick = () => { if (!draft) return; draft.photo = null; draftExtras.photoFrame = null; updatePhotoPreview(); };
+// Drag-to-pan photo framing
+let panState = null;
+$('#photo-preview').addEventListener('pointerdown', (e) => {
+  if (!draft?.photo || !draftExtras) return;
+  e.preventDefault();
+  $('#photo-preview').setPointerCapture(e.pointerId);
+  const f = draftExtras.photoFrame || { zoom: 1, x: 0, y: 0 };
+  panState = { x: e.clientX, y: e.clientY, fx: f.x || 0, fy: f.y || 0 };
+});
+$('#photo-preview').addEventListener('pointermove', (e) => {
+  if (!panState || !draftExtras) return;
+  const dx = (e.clientX - panState.x) / 65;
+  const dy = (e.clientY - panState.y) / 65;
+  draftExtras.photoFrame = {
+    zoom: draftExtras.photoFrame?.zoom || 1,
+    x: Math.max(-1, Math.min(1, panState.fx + dx)),
+    y: Math.max(-1, Math.min(1, panState.fy + dy))
+  };
+  const img = $('#photo-preview img'); if (img) applyFrameStyle(img, draftExtras.photoFrame);
+});
+for (const ev of ['pointerup', 'pointercancel']) $('#photo-preview').addEventListener(ev, () => { panState = null; });
+
+/* Audio waveform & trim tools */
+function drawWaveform() {
+  const canvas = $('#waveform'); if (!canvas || !currentWaveformBuffer) return;
+  const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const data = currentWaveformBuffer.getChannelData(0);
+  const s = Math.max(0, Math.min(0.95, Number($('#trim-start').value) || 0));
+  const e = Math.max(s + 0.05, Math.min(1, Number($('#trim-end').value) || 1));
+  const dur = currentWaveformBuffer.duration;
+  $('#trim-start-val').textContent = `${(s * dur).toFixed(1)}s`;
+  $('#trim-end-val').textContent = `${(e * dur).toFixed(1)}s`;
+  // Shaded excluded regions
+  ctx.fillStyle = 'rgba(38,62,52,0.12)';
+  ctx.fillRect(0, 0, s * w, h);
+  ctx.fillRect(e * w, 0, (1 - e) * w, h);
+  // Bars
+  const bars = 90, step = Math.max(1, Math.floor(data.length / bars));
+  for (let i = 0; i < bars; i++) {
+    let peak = 0;
+    for (let j = 0; j < step; j++) peak = Math.max(peak, Math.abs(data[i * step + j] || 0));
+    const bx = (i / bars) * w;
+    const bh = Math.max(3, peak * h * 0.92);
+    const inside = (i / bars) >= s && (i / bars) <= e;
+    ctx.fillStyle = inside ? '#263e34' : '#9aa39b';
+    ctx.fillRect(bx, (h - bh) / 2, Math.max(2, w / bars - 1.5), bh);
+  }
+}
+async function loadEditorWaveform() {
+  if (!draft?.audio) { $('#audio-tools').hidden = true; currentWaveformBuffer = null; return; }
+  $('#audio-tools').hidden = false;
+  const s = draftExtras?.trimStart || 0, e = typeof draftExtras?.trimEnd === 'number' ? draftExtras.trimEnd : 1, v = typeof draftExtras?.volume === 'number' ? draftExtras.volume : 1;
+  $('#trim-start').value = s; $('#trim-end').value = e; $('#clip-volume').value = v;
+  $('#clip-volume-val').textContent = `${Math.round(v * 100)}%`;
+  try {
+    currentWaveformBuffer = await decodeSound(draft, 'preview-wave');
+    buffers.delete('preview-wave');
+    drawWaveform();
+  } catch { currentWaveformBuffer = null; }
+}
+$('#trim-start').oninput = () => {
+  let s = Number($('#trim-start').value), e = Number($('#trim-end').value);
+  if (s >= e - 0.08) { s = Math.max(0, e - 0.08); $('#trim-start').value = s; }
+  if (draftExtras) draftExtras.trimStart = s;
+  drawWaveform();
+};
+$('#trim-end').oninput = () => {
+  let s = Number($('#trim-start').value), e = Number($('#trim-end').value);
+  if (e <= s + 0.08) { e = Math.min(1, s + 0.08); $('#trim-end').value = e; }
+  if (draftExtras) draftExtras.trimEnd = e;
+  drawWaveform();
+};
+$('#clip-volume').oninput = () => {
+  const v = Number($('#clip-volume').value);
+  if (draftExtras) draftExtras.volume = v;
+  $('#clip-volume-val').textContent = `${Math.round(v * 100)}%`;
+};
+
+function renderExtraClipsUI() {
+  const list = $('#extra-clips-list'); list.replaceChildren();
+  const clips = draftExtras?.extraClips || [];
+  clips.forEach((clip, idx) => {
+    const row = document.createElement('div'); row.className = 'extra-clip-row';
+    const label = document.createElement('span'); label.textContent = `Extra clip ${idx + 1}`;
+    const acts = document.createElement('div'); acts.className = 'photo-btn-row';
+    const pbtn = document.createElement('button'); pbtn.type = 'button'; pbtn.className = 'text-button'; pbtn.textContent = '▷ Play';
+    pbtn.onclick = () => playSound({ id: 'preview', audio: clip.audio }, { skipLabels: true, noIndicator: true });
+    const rbtn = document.createElement('button'); rbtn.type = 'button'; rbtn.className = 'text-button'; rbtn.textContent = 'Remove';
+    rbtn.onclick = () => { draftExtras.extraClips = draftExtras.extraClips.filter(c => c.id !== clip.id); renderExtraClipsUI(); };
+    acts.append(pbtn, rbtn); row.append(label, acts); list.append(row);
+  });
+  $('#record-extra').disabled = clips.length >= MAX_EXTRA_CLIPS;
+  $('#record-extra').textContent = clips.length >= MAX_EXTRA_CLIPS ? 'Max 2 added' : '+ Record clip';
+}
+function renderLabelClipUI() {
+  const has = Boolean(draftExtras?.spokenLabel);
+  $('#preview-label-clip').hidden = !has;
+  $('#clear-label-clip').hidden = !has;
+  $('#record-label-clip').textContent = has ? 'Re-record' : 'Record name';
+  $('#label-clip-status').textContent = has ? 'Voice label saved! Enable Spoken labels in Modes to hear it.' : 'Record yourself saying the name (e.g., “Cow” or “Grandma”).';
+}
+$('#preview-label-clip').onclick = () => {
+  if (draftExtras?.spokenLabel) playSound({ id: 'preview', audio: draftExtras.spokenLabel }, { skipLabels: true, noIndicator: true });
+};
+$('#clear-label-clip').onclick = () => { if (draftExtras) { draftExtras.spokenLabel = null; renderLabelClipUI(); } };
+
 function openEditor(item) {
-  editorSession++;draft=item?{...item}:{id:crypto.randomUUID(),name:'',emoji:'☺',color:COLORS[board.length%COLORS.length],photo:null,audio:null,demo:false,kind:'custom',catalogKey:null,active:activeItems().length<MAX_BUTTONS};
-  $('#editor-title').textContent=item?'A little update':'Add a sound';$('#name').value=draft.name;
-  $('#photo-file').value='';$('#camera-file').value='';$('#record-label').textContent='Record sound';$('#record-time').textContent='Up to 15 seconds';
-  $('#record').classList.remove('recording');$('#record').disabled=false;$('#preview').hidden=!draft.audio;
-  $('#record-help').textContent='A woof, a hello, a little giggle. Make it yours.';$('#save').disabled=false;
-  $('#editor-active').checked=draft.active!==false;$('#editor-active').disabled=activeItems().length>=MAX_BUTTONS&&draft.active===false;
-  $('#editor-play-help').textContent=$('#editor-active').disabled?'The play screen is full. Save it here, then choose a sound to swap out.':TinyLibrary.isLibrary(draft)?'Personalizing a library sound saves a custom copy. The original stays in the library.':'Saved sounds can be swapped onto play whenever you like.';
-  editorError();updatePhotoPreview();$('#editor').showModal();
+  editorSession++;
+  draft = item ? { ...item } : { id: crypto.randomUUID(), name: '', emoji: '☺', color: COLORS[board.length % COLORS.length], photo: null, audio: null, demo: false, kind: 'custom', catalogKey: null, active: activeItems().length < MAX_BUTTONS };
+  draftExtras = cloneExtras(item ? itemExtras[item.id] : {});
+  $('#editor-title').textContent = item ? 'A little update' : 'Add a sound'; $('#name').value = draft.name;
+  $('#photo-file').value = ''; $('#camera-file').value = ''; $('#record-label').textContent = 'Record sound'; $('#record-time').textContent = 'Up to 15 seconds';
+  $('#record').classList.remove('recording'); $('#record').disabled = false; $('#preview').hidden = !draft.audio;
+  $('#record-help').textContent = 'A woof, a hello, a little giggle. Make it yours.'; $('#save').disabled = false;
+  $('#editor-active').checked = draft.active !== false; $('#editor-active').disabled = activeItems().length >= MAX_BUTTONS && draft.active === false;
+  $('#editor-play-help').textContent = $('#editor-active').disabled ? 'The play screen is full. Save it here, then choose a sound to swap out.' : TinyLibrary.isLibrary(draft) ? 'Color, trim, extra clips & spoken label save right on this library sound. Changing name/photo/main sound saves a custom copy.' : 'Saved sounds can be swapped onto play whenever you like.';
+  editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI(); loadEditorWaveform();
+  $('#editor').showModal();
 }
 function closeEditor() {
-  if(saving)return;
-  editorSession++;cleanupRecording();draft=null;buffers.delete('preview');if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;
-  photoPending=false;$('#editor').close();stopSound();
+  if (saving) return;
+  editorSession++; cleanupRecording(); draft = null; draftExtras = null; currentWaveformBuffer = null; buffers.delete('preview'); if (photoURL) URL.revokeObjectURL(photoURL); photoURL = null;
+  photoPending = false; $('#editor').close(); stopSound();
 }
-$('.close-editor').onclick=closeEditor;document.querySelectorAll('.close-editor').forEach(el=>el.onclick=closeEditor);
-$('#editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});
-$('#pick-photo').onclick=()=>$('#photo-file').click();$('#take-photo').onclick=()=>$('#camera-file').click();
+document.querySelectorAll('.close-editor').forEach(el => el.onclick = closeEditor);
+$('#editor').addEventListener('cancel', e => { e.preventDefault(); closeEditor(); });
+$('#pick-photo').onclick = () => $('#photo-file').click(); $('#take-photo').onclick = () => $('#camera-file').click();
 async function choosePhoto(event) {
-  const file=event.target.files[0];if(!file)return;
-  const session=editorSession;photoPending=true;$('#save').disabled=true;editorError();
+  const file = event.target.files[0]; if (!file) return;
+  const session = editorSession; photoPending = true; $('#save').disabled = true; editorError();
   let imageURL;
-  try{
-    if(file.size>20*1024*1024)throw new Error('Choose a photo smaller than 20 MB.');
-    imageURL=URL.createObjectURL(file);const image=new Image();image.src=imageURL;await image.decode();
-    const scale=Math.min(1,1024/Math.max(image.naturalWidth,image.naturalHeight));
-    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-    const ctx=canvas.getContext('2d');ctx.fillStyle='#f6f2e9';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob)throw new Error('This photo could not be processed. Try another photo.');
-    if(session!==editorSession)return;draft.photo=blob;updatePhotoPreview();
-  }catch(error){if(session===editorSession)editorError(error.message==='The source image cannot be decoded.'?'Could not open this photo. Try a JPEG or PNG.':error.message);}
-  finally{if(imageURL)URL.revokeObjectURL(imageURL);if(session===editorSession){photoPending=false;$('#save').disabled=false;}}
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error('Choose a photo smaller than 20 MB.');
+    imageURL = URL.createObjectURL(file); const image = new Image(); image.src = imageURL; await image.decode();
+    const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f6f2e9'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85)); if (!blob) throw new Error('This photo could not be processed. Try another photo.');
+    if (session !== editorSession) return;
+    draft.photo = blob; draftExtras.photoFrame = { zoom: 1, x: 0, y: 0 }; updatePhotoPreview();
+  } catch (error) { if (session === editorSession) editorError(error.message === 'The source image cannot be decoded.' ? 'Could not open this photo. Try a JPEG or PNG.' : error.message); }
+  finally { if (imageURL) URL.revokeObjectURL(imageURL); if (session === editorSession) { photoPending = false; $('#save').disabled = false; } }
 }
-$('#photo-file').onchange=choosePhoto;$('#camera-file').onchange=choosePhoto;
-function releaseMicrophone(){if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;}
+$('#photo-file').onchange = choosePhoto; $('#camera-file').onchange = choosePhoto;
+
+function releaseMicrophone() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
+function resetRecordButtons() {
+  $('#record').disabled = false; $('#record').classList.remove('recording'); $('#record-label').textContent = 'Record sound';
+  $('#record-extra').disabled = (draftExtras?.extraClips || []).length >= MAX_EXTRA_CLIPS;
+  $('#record-extra').classList.remove('recording-active');
+  if ((draftExtras?.extraClips || []).length < MAX_EXTRA_CLIPS) $('#record-extra').textContent = '+ Record clip';
+  $('#record-label-clip').disabled = false; $('#record-label-clip').classList.remove('recording-active');
+  renderLabelClipUI();
+}
 function cleanupRecording() {
-  clearInterval(recordTimer);recordingPending=false;
-  if(recorder){recorder.ondataavailable=null;recorder.onstop=null;recorder.onerror=null;if(recorder.state!=='inactive')recorder.stop();recorder=null;}
+  clearInterval(recordTimer); recordingPending = false; recorderTarget = null;
+  if (recorder) { recorder.ondataavailable = null; recorder.onstop = null; recorder.onerror = null; if (recorder.state !== 'inactive') recorder.stop(); recorder = null; }
   releaseMicrophone();
+  resetRecordButtons();
 }
-function stopRecording(){if(recorder?.state==='recording'){$('#record').disabled=true;$('#record-label').textContent='Finishing…';recorder.stop();clearInterval(recordTimer);}}
-$('#record').onclick=async()=>{
-  if(recorder?.state==='recording'){stopRecording();return;}
-  if(recordingPending)return;
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){editorError('Recording needs a supported browser on HTTPS or localhost. Try current Safari or Chrome.');return;}
-  const session=editorSession;recordingPending=true;$('#record').disabled=true;$('#save').disabled=true;editorError();stopSound();
-  $('#record-help').textContent='Allow microphone access when your browser asks.';
-  try{
-    const captured=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}});
-    if(session!==editorSession){captured.getTracks().forEach(t=>t.stop());return;}
-    stream=captured;
-    const type=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
-    const active=new MediaRecorder(stream,type?{mimeType:type}:undefined);recorder=active;
-    const chunks=[];active.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-    active.onerror=()=>{if(session===editorSession){cleanupRecording();$('#record').disabled=false;$('#record').classList.remove('recording');$('#record-label').textContent='Record sound';$('#save').disabled=false;editorError('Recording failed. Your previous sound is unchanged. Please try again.');}};
-    active.onstop=async()=>{
-      clearInterval(recordTimer);releaseMicrophone();recorder=null;
-      if(session!==editorSession)return;
-      try{
-        const blob=new Blob(chunks,{type:active.mimeType || chunks[0]?.type});
-        if(!blob.size)throw new Error('No sound was captured. Please record again.');
-        buffers.delete('preview');await decodeSound({id:'preview',audio:blob});
-        if(session!==editorSession){buffers.delete('preview');return;}
-        draft.audio=blob;draft.demo=false;$('#preview').hidden=false;$('#record-help').textContent='Sounds good? Preview it, or record again.';
-      }catch{if(session===editorSession)editorError('Could not read this recording. Please record again.');}
-      finally{if(session===editorSession){recordingPending=false;$('#record').disabled=false;$('#save').disabled=false;$('#record').classList.remove('recording');$('#record-label').textContent='Record again';}}
+function stopRecording() { if (recorder?.state === 'recording') { recorder.stop(); clearInterval(recordTimer); } }
+async function beginRecording(target) {
+  if (recorder?.state === 'recording') { stopRecording(); return; }
+  if (recordingPending) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { editorError('Recording needs a supported browser on HTTPS or localhost. Try current Safari or Chrome.'); return; }
+  const session = editorSession; recordingPending = true; recorderTarget = target; $('#save').disabled = true; editorError(); stopSound();
+  const maxSecs = target === 'label' ? 5 : 15;
+  const activeBtn = target === 'main' ? $('#record') : target === 'extra' ? $('#record-extra') : $('#record-label-clip');
+  activeBtn.disabled = true;
+  try {
+    const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    if (session !== editorSession) { captured.getTracks().forEach(t => t.stop()); return; }
+    stream = captured;
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+    const active = new MediaRecorder(stream, type ? { mimeType: type } : undefined); recorder = active;
+    const chunks = []; active.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    active.onerror = () => { if (session === editorSession) { cleanupRecording(); $('#save').disabled = false; editorError('Recording failed. Please try again.'); } };
+    active.onstop = async () => {
+      clearInterval(recordTimer); releaseMicrophone(); recorder = null;
+      const doneTarget = recorderTarget; recorderTarget = null;
+      if (session !== editorSession) return;
+      try {
+        const blob = new Blob(chunks, { type: active.mimeType || chunks[0]?.type });
+        if (!blob.size) throw new Error('No sound was captured. Please record again.');
+        const buf = await decodeBlob(blob);
+        if (session !== editorSession) return;
+        if (doneTarget === 'main') {
+          draft.audio = blob; draft.demo = false; draftExtras.trimStart = 0; draftExtras.trimEnd = 1;
+          currentWaveformBuffer = buf; $('#preview').hidden = false; $('#audio-tools').hidden = false;
+          $('#trim-start').value = 0; $('#trim-end').value = 1; drawWaveform();
+          $('#record-help').textContent = 'Sounds good? Trim, preview, or record again.';
+        } else if (doneTarget === 'extra') {
+          draftExtras.extraClips.push({ id: crypto.randomUUID(), audio: blob });
+          renderExtraClipsUI();
+        } else if (doneTarget === 'label') {
+          draftExtras.spokenLabel = blob;
+          renderLabelClipUI();
+        }
+      } catch { if (session === editorSession) editorError('Could not read this recording. Please record again.'); }
+      finally { if (session === editorSession) { recordingPending = false; $('#save').disabled = false; resetRecordButtons(); } }
     };
-    active.start();recordStarted=performance.now();$('#record').disabled=false;$('#record').classList.add('recording');$('#record-label').textContent='Stop recording';$('#preview').hidden=true;
-    $('#record-help').textContent='Listening… tap stop when you’re done.';
-    const tick=()=>{const elapsed=(performance.now()-recordStarted)/1000;$('#record-time').textContent=`${Math.min(15,Math.floor(elapsed))} / 15 seconds`;if(elapsed>=15)stopRecording();};
-    tick();recordTimer=setInterval(tick,200);
-  }catch(error){
-    releaseMicrophone();if(session!==editorSession)return;
-    recordingPending=false;$('#record').disabled=false;$('#save').disabled=false;$('#record-help').textContent='A woof, a hello, a little giggle. Make it yours.';
-    editorError(error.name==='NotAllowedError'?'Microphone access was not allowed. Enable it in your browser’s site settings, then try again.':error.name==='NotFoundError'?'No microphone found. Connect one and try again.':'Could not start recording. Check your microphone and try again.');
+    active.start(); recordStarted = performance.now(); activeBtn.disabled = false;
+    if (target === 'main') { activeBtn.classList.add('recording'); $('#record-label').textContent = 'Stop recording'; $('#preview').hidden = true; $('#record-help').textContent = 'Listening… tap stop when you’re done.'; }
+    else { activeBtn.classList.add('recording-active'); activeBtn.textContent = 'Stop'; }
+    const tick = () => {
+      const elapsed = (performance.now() - recordStarted) / 1000;
+      if (target === 'main') $('#record-time').textContent = `${Math.min(maxSecs, Math.floor(elapsed))} / ${maxSecs} seconds`;
+      if (elapsed >= maxSecs) stopRecording();
+    };
+    tick(); recordTimer = setInterval(tick, 200);
+  } catch (error) {
+    releaseMicrophone(); if (session !== editorSession) return;
+    recordingPending = false; recorderTarget = null; $('#save').disabled = false; resetRecordButtons();
+    editorError(error.name === 'NotAllowedError' ? 'Microphone access was not allowed. Enable it in your browser’s site settings, then try again.' : error.name === 'NotFoundError' ? 'No microphone found. Connect one and try again.' : 'Could not start recording. Check your microphone and try again.');
   }
+}
+$('#record').onclick = () => beginRecording('main');
+$('#record-extra').onclick = () => beginRecording('extra');
+$('#record-label-clip').onclick = () => beginRecording('label');
+$('#preview').onclick = () => {
+  if (draft?.audio) playSound({ ...draft, id: 'preview' }, { forceMain: true, skipLabels: true, noIndicator: true, previewExtras: draftExtras, overrideBuffer: currentWaveformBuffer });
 };
-$('#preview').onclick=()=>{if(draft?.audio)playSound({id:'preview',audio:draft.audio});};
-$('#editor-form').onsubmit=async event=>{
-  event.preventDefault();if(saving||photoPending||recordingPending||busyBoard)return;editorError();
-  const name=$('#name').value.trim();if(!name){editorError('Give this button a name.');$('#name').focus();return;}
-  if(!draft.photo&&!board.some(item=>item.id===draft.id)){editorError('Choose or take a photo first.');return;}
-  if(!draft.audio){editorError('Record a sound first.');return;}
-  const original=board.find(item=>item.id===draft.id),library=original&&TinyLibrary.isLibrary(original);
-  const personalized=library&&(name!==original.name||draft.photo!==original.photo||draft.audio!==original.audio);
-  const customNew=!original||personalized;
-  if(customNew&&customItems().length>=MAX_CUSTOM){editorError('Your 25 custom sound spaces are full. Delete a saved recording before adding another.');return;}
-  const active=$('#editor-active').checked;
-  const item={...draft,name,active,...(personalized?{id:crypto.randomUUID(),kind:'custom',catalogKey:null,demo:false}:{})};
-  const next=personalized?board.flatMap(old=>old.id===original.id?[{...old,active:false},item]:[old]):original?board.map(old=>old.id===item.id?item:old):[...board,item];
-  if(next.filter(item=>item.active!==false).length>MAX_BUTTONS){editorError('The play screen has 12 sounds. Save this one with Show on the play screen unchecked, then swap it in.');return;}
-  saving=true;$('#save').disabled=true;
-  try{
-    await writeBoard(next);board=next;buffers.delete(item.id);await decodeSound(item).catch(()=>{});render();
-    saving=false;closeEditor();navigator.storage?.persist?.().catch(()=>{});
-  }catch(error){editorError(storageMessage(error));}finally{saving=false;$('#save').disabled=false;}
+
+$('#editor-form').onsubmit = async event => {
+  event.preventDefault(); if (saving || photoPending || recordingPending || busyBoard) return; editorError();
+  const name = $('#name').value.trim(); if (!name) { editorError('Give this button a name.'); $('#name').focus(); return; }
+  if (!draft.audio) { editorError('Record a sound first.'); return; }
+  const original = board.find(item => item.id === draft.id), library = original && TinyLibrary.isLibrary(original);
+  const personalized = library && (name !== original.name || draft.photo !== original.photo || draft.audio !== original.audio);
+  const customNew = !original || personalized;
+  if (customNew && customItems().length >= MAX_CUSTOM) { editorError('Your 25 custom sound spaces are full. Delete a saved recording before adding another.'); return; }
+  const active = $('#editor-active').checked;
+  const item = { ...draft, name, active, ...(personalized ? { id: crypto.randomUUID(), kind: 'custom', catalogKey: null, demo: false } : {}) };
+  if (!library || personalized) {
+    item.color = draftExtras.colorOverride || item.color;
+    item.emoji = draftExtras.emojiOverride || item.emoji || '☺';
+  } else {
+    item.color = original.color;
+    item.emoji = original.emoji;
+  }
+  const next = personalized ? board.flatMap(old => old.id === original.id ? [{ ...old, active: false }, item] : [old]) : original ? board.map(old => old.id === item.id ? item : old) : [...board, item];
+  if (next.filter(i => i.active !== false).length > MAX_BUTTONS) { editorError('The play screen has 12 sounds. Save this one with Show on the play screen unchecked, then swap it in.'); return; }
+  saving = true; $('#save').disabled = true;
+  try {
+    await writeBoard(next); board = next;
+    itemExtras[item.id] = cloneExtras(draftExtras);
+    if (!library || personalized) { itemExtras[item.id].colorOverride = null; itemExtras[item.id].emojiOverride = null; }
+    await persistExtras();
+    for (const key of [...buffers.keys()]) if (key.startsWith(item.id)) buffers.delete(key);
+    await decodeSound(item).catch(() => {}); render();
+    saving = false; closeEditor(); navigator.storage?.persist?.().catch(() => {});
+  } catch (error) { editorError(storageMessage(error)); } finally { saving = false; $('#save').disabled = false; }
 };
-$('#keep').onclick=()=>$('#delete-dialog').close();
-$('#confirm-delete').onclick=async()=>{
-  if(busyBoard)return;busyBoard=true;$('#confirm-delete').disabled=true;$('#keep').disabled=true;
-  try{const next=board.filter(item=>item.id!==deleteId);await writeBoard(next);buffers.delete(deleteId);board=next;render();$('#delete-dialog').close();}
-  catch(error){$('#delete-error').textContent=storageMessage(error);$('#delete-error').hidden=false;}
-  finally{busyBoard=false;$('#confirm-delete').disabled=false;$('#keep').disabled=false;}
+$('#keep').onclick = () => $('#delete-dialog').close();
+$('#confirm-delete').onclick = async () => {
+  if (busyBoard) return; busyBoard = true; $('#confirm-delete').disabled = true; $('#keep').disabled = true;
+  try {
+    const next = board.filter(item => item.id !== deleteId);
+    await writeBoard(next);
+    delete itemExtras[deleteId]; await persistExtras();
+    for (const key of [...buffers.keys()]) if (key.startsWith(deleteId)) buffers.delete(key);
+    board = next; render(); $('#delete-dialog').close();
+  } catch (error) { $('#delete-error').textContent = storageMessage(error); $('#delete-error').hidden = false; }
+  finally { busyBoard = false; $('#confirm-delete').disabled = false; $('#keep').disabled = false; }
 };
-$('#delete-dialog').addEventListener('cancel',e=>{if(busyBoard)e.preventDefault();});
-window.addEventListener('resize',()=>{if(initialized)render();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelHold();stopSound();if(recorder?.state==='recording')stopRecording();}});
-window.addEventListener('pagehide',()=>{
-  cancelHold();stopSound();editorSession++;cleanupRecording();photoPending=false;
-  if(draft){
-    $('#record').disabled=saving;$('#save').disabled=saving;$('#record').classList.remove('recording');
-    $('#record-label').textContent='Record sound';$('#record-time').textContent='Up to 15 seconds';$('#preview').hidden=!draft.audio;
-    $('#record-help').textContent='Ready when you are. Record again if your last take was interrupted.';
+$('#delete-dialog').addEventListener('cancel', e => { if (busyBoard) e.preventDefault(); });
+window.addEventListener('resize', () => { if (initialized) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelHold(); stopSound(); if (recorder?.state === 'recording') stopRecording(); } });
+window.addEventListener('pagehide', () => {
+  cancelHold(); stopSound(); editorSession++; cleanupRecording(); photoPending = false;
+  if (draft) {
+    $('#record').disabled = saving; $('#save').disabled = saving; $('#record').classList.remove('recording');
+    $('#record-label').textContent = 'Record sound'; $('#record-time').textContent = 'Up to 15 seconds'; $('#preview').hidden = !draft.audio;
+    $('#record-help').textContent = 'Ready when you are. Record again if your last take was interrupted.';
   }
 });
-window.addEventListener('blur',cancelHold);
-document.addEventListener('contextmenu',e=>{if($('#parents').hidden)e.preventDefault();});
-// The play surface does not scroll, bounce, select text, or trigger pull-to-refresh.
-document.addEventListener('touchmove',e=>{if($('#parents').hidden)e.preventDefault();},{passive:false});
-async function setupOffline() {
-  const status=$('#offline-status');
-  if(!('serviceWorker' in navigator)){status.textContent='Offline installation is unavailable in this browser.';return;}
-  try{
-    await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;
-    const update=()=>status.textContent=storageOK?(navigator.onLine?'Ready for offline play · 12 on play, 50 in your collection':'Offline & ready to play'):'Device storage unavailable. Changes cannot be saved.';
-    update();window.addEventListener('online',update);window.addEventListener('offline',update);
-  }catch{status.textContent='Offline setup failed. Open on HTTPS or localhost, then reload.';}
+window.addEventListener('blur', cancelHold);
+document.addEventListener('contextmenu', e => { if ($('#parents').hidden) e.preventDefault(); });
+document.addEventListener('touchmove', e => { if ($('#parents').hidden) e.preventDefault(); }, { passive: false });
+
+/* PWA update banner & offline setup */
+function showUpdateBanner(worker) {
+  waitingWorker = worker || waitingWorker;
+  $('#update-banner').hidden = false;
 }
-(async()=>{
-  try{
-    db=await openDatabase();storageOK=true;const saved=await readBoard();
-    if(saved===undefined){board=defaultBoard();await writeBoard(board,{system:true});}else {
-      board=upgradeDemoSounds(saved);
-      if(board.some((item,index)=>item!==saved[index]))await writeBoard(board,{system:true});
+$('#refresh-app').onclick = () => {
+  refreshingApp = true;
+  if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  else location.reload();
+};
+$('#check-update').onclick = async () => {
+  if (!swRegistration) { notify('Offline updates are unavailable in this browser.'); return; }
+  try {
+    await swRegistration.update();
+    if (swRegistration.waiting) showUpdateBanner(swRegistration.waiting);
+    else notify('You’re on the latest version of Tiny Sounds.');
+  } catch { notify('Connect to the internet to check for updates.'); }
+};
+async function setupOffline() {
+  const status = $('#offline-status');
+  if (!('serviceWorker' in navigator)) { status.textContent = 'Offline installation is unavailable in this browser.'; return; }
+  try {
+    swRegistration = await navigator.serviceWorker.register('./sw.js');
+    if (swRegistration.waiting && hadController) showUpdateBanner(swRegistration.waiting);
+    swRegistration.addEventListener('updatefound', () => {
+      const installing = swRegistration.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && hadController) showUpdateBanner(installing);
+      });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshingApp) { location.reload(); return; }
+      if (hadController) showUpdateBanner(null);
+      hadController = true;
+    });
+    await navigator.serviceWorker.ready;
+    const update = () => status.textContent = storageOK ? (navigator.onLine ? 'Ready for offline play · 12 on play, up to 50 saved' : 'Offline & ready to play') : 'Device storage unavailable. Changes cannot be saved.';
+    update(); window.addEventListener('online', update); window.addEventListener('offline', update);
+  } catch { status.textContent = 'Offline setup failed. Open on HTTPS or localhost, then reload.'; }
+}
+(async () => {
+  try {
+    db = await openDatabase(); storageOK = true; const saved = await readBoard();
+    if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
+      board = upgradeDemoSounds(saved);
+      if (board.some((item, index) => item !== saved[index])) await writeBoard(board, { system: true });
     }
-  }catch(error){storageOK=false;if(!board.length)board=defaultBoard();notify('Device storage is unavailable. Demo play works, but changes cannot be saved.');}
+  } catch (error) { storageOK = false; if (!board.length) board = defaultBoard(); notify('Device storage is unavailable. Demo play works, but changes cannot be saved.'); }
+  applyThemePrefs();
   // Decode before showing the board, avoiding a decoding delay on the first tap.
-  await Promise.allSettled(board.filter(item=>item.active!==false).map(decodeSound));initialized=true;render();setupOffline();
-  if(storageOK)window.TinySoundsSync?.start(syncAdapter).catch(()=>{ $('#sync-status').textContent='Sync could not start. Your saved board still plays on this device.'; });
-  else { $('#sync-status').textContent='Enable device storage to use private sync.';$('#sync-login').inert=true; }
+  await Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item))); initialized = true; render(); setupOffline();
+  if (storageOK) window.TinySoundsSync?.start(syncAdapter).catch(() => { $('#sync-status').textContent = 'Sync could not start. Your saved board still plays on this device.'; });
+  else { $('#sync-status').textContent = 'Enable device storage to use private sync.'; $('#sync-login').inert = true; }
 })();

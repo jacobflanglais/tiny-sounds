@@ -2,6 +2,8 @@
 // A fixed, offline collection; parents select at most 12 sounds for play.
 window.TinyLibrary = (() => {
   const palette=['#e1e9c9','#edd9ca','#f1e5b8','#cbdde4','#e2d6e8','#d6e5dc'];
+  const pickerPalette=['#e1e9c9','#edd9ca','#f1e5b8','#cbdde4','#e2d6e8','#d6e5dc','#f4d9df','#d9e8f5','#f5dfc4','#dce4c7','#e8e0f0','#cfe6df'];
+  const emojiChoices=['☺','🐶','🐱','🦆','🐮','🐴','🐑','🐷','🐓','🐘','🐸','🦉','🐒','🐝','🐦','🚗','🚒','✈️','🚢','🚂','🏎️','🔔','🚪','🥁','🎸','🎹','🎶','🌧️','💧','⛈️','🌙','✨','🫧','🎈','⭐','❤️','🧸','👏','📣','🤪'];
   const definitions=[
     ['puppy','Puppy','🐶','Animals',3],['kitty','Kitty','🐱','Animals',4],['duck','Duck','🦆','Animals',4],['car','Car','🚗','Things',3],
     ['cow','Cow','🐮','Animals',2],['horse','Horse','🐴','Animals',2],['sheep','Sheep','🐑','Animals',2],['pig','Pig','🐷','Animals',2],['rooster','Rooster','🐓','Animals',2],
@@ -9,10 +11,34 @@ window.TinyLibrary = (() => {
     ['bell','Bell','🔔','Things',2],['train','Train','🚂','Things',2],['racecar','Race car','🏎️','Things',2],['drum','Drum','🥁','Music',2],['guitar','Guitar','🎸','Music',2],['piano','Piano','🎹','Music',2],
     ['rain','Rain','🌧️','Nature',2],['water','Water','💧','Nature',2],['thunder','Thunder','⛈️','Nature',2],['applause','Applause','👏','Things',2]
   ].map(([key,name,emoji,category,version],index)=>Object.freeze({key,name,emoji,category,version,color:palette[index%palette.length],id:`b7b00000-0000-4000-8000-${index.toString(16).padStart(12,'0')}`}));
+  const bonusDefinitions=[
+    ['firetruck','Fire truck','🚒','Vehicles',1],
+    ['airplane','Airplane','✈️','Vehicles',1],
+    ['boat','Boat horn','🚢','Vehicles',1],
+    ['doorbell','Doorbell','🚪','Things',1],
+    ['xylophone','Xylophone','🎶','Music',1],
+    ['lullaby','Lullaby','🌙','Nature',1],
+    ['boing','Boing','🤪','Silly',1],
+    ['bubbles','Bubbles','🫧','Silly',1],
+    ['sparkle','Sparkle','✨','Silly',1],
+    ['whistle','Whistle','📣','Silly',1]
+  ].map(([key,name,emoji,category,version],index)=>Object.freeze({key,name,emoji,category,version,bonus:true,color:pickerPalette[(index+4)%pickerPalette.length]}));
+  const presets=[
+    {id:'starters',name:'Starters',emoji:'⭐',description:'Puppy, Kitty, Duck & Car',keys:['puppy','kitty','duck','car']},
+    {id:'farm',name:'Farm Animals',emoji:'🐮',description:'Barnyard favorites',keys:['cow','horse','sheep','pig','rooster','duck','puppy','kitty']},
+    {id:'wild',name:'Wild & Backyard',emoji:'🐘',description:'Forest, pond & sky friends',keys:['elephant','monkey','frog','owl','bee','bird','duck','puppy']},
+    {id:'vehicles',name:'Vehicles',emoji:'🚗',description:'Beep, zoom & choo-choo',keys:['car','train','racecar','bell'],bonusKeys:['firetruck','airplane','boat']},
+    {id:'music',name:'Music',emoji:'🎹',description:'Playful beats & melodies',keys:['drum','guitar','piano','bell','applause'],bonusKeys:['xylophone','lullaby']},
+    {id:'bedtime',name:'Bedtime & Calm',emoji:'🌙',description:'Soft nature & sleepy sounds',keys:['rain','water','owl','piano','thunder'],bonusKeys:['lullaby','sparkle'],calm:true},
+    {id:'family',name:'Family Faces',emoji:'❤️',description:'Your custom photos & voices',familyOnly:true}
+  ].map(p=>Object.freeze(p));
   const byKey=new Map(definitions.map(item=>[item.key,item]));
+  const bonusByKey=new Map(bonusDefinitions.map(item=>[item.key,item]));
   const byEmoji=new Map(definitions.map(item=>[item.emoji,item.key]));
   const byteCache=new Map();
   const audioCache=new Map();
+  const bonusByteCache=new Map();
+  const bonusAudioCache=new Map();
   function bytes(key){
     if(!byKey.has(key)||!DEMO_SOUNDS[key])throw new Error('This library recording is unavailable. Reopen the app online to update it.');
     if(!byteCache.has(key))byteCache.set(key,Uint8Array.from(atob(DEMO_SOUNDS[key]),c=>c.charCodeAt(0)));
@@ -25,9 +51,25 @@ window.TinyLibrary = (() => {
     if(!audioCache.has(key))audioCache.set(key,new Blob([bytes(key)],{type:'audio/mpeg'}));
     return audioCache.get(key);
   }
+  function bonusBytes(key){
+    if(!bonusByKey.has(key)||typeof BONUS_SOUNDS==='undefined'||!BONUS_SOUNDS[key])throw new Error('This bonus sound is unavailable. Reopen the app online to update it.');
+    if(!bonusByteCache.has(key))bonusByteCache.set(key,Uint8Array.from(atob(BONUS_SOUNDS[key]),c=>c.charCodeAt(0)));
+    return bonusByteCache.get(key);
+  }
+  function bonusAudioBytes(key){
+    return bonusBytes(key).slice().buffer;
+  }
+  function bonusAudio(key){
+    if(!bonusAudioCache.has(key))bonusAudioCache.set(key,new Blob([bonusBytes(key)],{type:'audio/mpeg'}));
+    return bonusAudioCache.get(key);
+  }
   function create(key,active=false){
     const d=byKey.get(key);if(!d)throw new Error('Unknown library sound.');
     return {id:d.id,name:d.name,emoji:d.emoji,color:d.color,photo:null,audio:audio(key),demo:true,demoKey:key,demoVersion:d.version,kind:'library',catalogKey:key,active};
+  }
+  function createBonus(key,active=false){
+    const d=bonusByKey.get(key);if(!d)throw new Error('Unknown bonus sound.');
+    return {id:crypto.randomUUID(),name:d.name,emoji:d.emoji,color:d.color,photo:null,audio:bonusAudio(key),demo:false,kind:'custom',catalogKey:null,active};
   }
   const isLibrary=item=>item.kind==='library'&&byKey.has(item.catalogKey);
   function counts(items){return{total:items.length,active:items.filter(item=>item.active!==false).length,custom:items.filter(item=>!isLibrary(item)).length,library:items.filter(isLibrary).length};}
@@ -57,5 +99,5 @@ window.TinyLibrary = (() => {
     const active=items.filter(item=>item.active!==false);
     return active.length===4&&active.every((item,index)=>item.catalogKey===definitions[index].key&&item.name===definitions[index].name);
   }
-  return Object.freeze({definitions,byKey,audio,audioBytes,create,isLibrary,counts,assertLimits,normalize,starter,isStarter});
+  return Object.freeze({definitions,bonusDefinitions,presets,palette:pickerPalette,emojiChoices,byKey,bonusByKey,audio,audioBytes,bonusAudio,bonusAudioBytes,create,createBonus,isLibrary,counts,assertLimits,normalize,starter,isStarter});
 })();
