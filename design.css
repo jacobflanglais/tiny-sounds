@@ -108,3 +108,13 @@ html.bedtime #gear{background:#1f323d;color:#b6c8cb}
 #performance{padding:10px 16px;background:var(--soft);border-radius:14px;font-size:14px}
 #performance p{margin:5px 0}
 #difficulty{width:100%;margin:6px 0}
+.guest{overflow:auto;min-height:100dvh;height:auto}
+.guest main{max-width:540px;margin:auto;padding:8vh 24px}
+.guest main>img{border-radius:20px;margin-bottom:20px}
+.guest h1{font-size:40px;letter-spacing:-1px}
+.guest audio,#family audio{width:100%;margin:14px 0}
+.guest .button,#family .button{margin:5px 3px;white-space:normal;overflow-wrap:anywhere}
+#family-links section{border-top:1px solid var(--line);padding:15px 0}
+#family-links strong{display:block;font-size:14px;margin-bottom:10px}
+#family-links input{width:100%}
+#family-links .text-button{margin-right:18px}

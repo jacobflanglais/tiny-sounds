@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Tiny Sounds · Family invitation</title>
+<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./design.css">
+<script src="./sync-config.js" defer></script>
+<script src="./clip-tools.js" defer></script>
+<script src="./invite.js" defer></script>
+</head>
+<body class="guest">
+<main>
+<img src="./icons/icon-192.png" width="68" height="68" alt="Tiny Sounds">
+<h1 id="title">Family invitation</h1>
+<p id="status" role="status">Checking this invitation…</p>
+<section id="snapshot" hidden></section>
+<section id="contribute" hidden>
+<p>For adults. Record up to 15 seconds of your own voice. Only send a recording you have permission to share. The parent can review and save it to their family collection.</p>
+<button id="capture" class="button dark">Record a message</button>
+<audio id="listen" hidden controls></audio>
+<button id="send" hidden class="button light">Send recording</button>
+<p class="helper">One recording per invitation. Access ends after seven days. A saved copy may remain with the family.</p>
+</section>
+</main>
+</body>
+</html>

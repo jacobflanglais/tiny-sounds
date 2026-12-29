@@ -197,7 +197,7 @@ function applyFrameStyle(img, frame) {
 
 const syncAdapter = {
   snapshot: () => ({ ...profile(), items: board, revision: boardRevision, meta: { ...syncMeta } }),
-  busy: () => pendingWrites || $('#players').open || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
+  busy: () => pendingWrites || $('#family').open || $('#players').open || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
   recoverAudio(item) {
     const key = extrasFor(item).bonusKey;
     return key && TinyLibrary.bonusByKey.has(key) && (!item.audio?.size || savedBonusKey(item) === key) ? TinyLibrary.bonusAudio(key) : null;

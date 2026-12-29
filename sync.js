@@ -313,6 +313,7 @@ window.TinySoundsSync = (() => {
       return fetch(input,{...init,signal:controller.signal}).finally(()=>{clearTimeout(timer);init.signal?.removeEventListener('abort',onAbort);});
     };
     api=window.supabase.createClient(TINY_SOUNDS_CLOUD.url,TINY_SOUNDS_CLOUD.key,{auth:{storageKey:'tiny-sounds-auth-v1',flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},global:{fetch:timeoutFetch}});
+    if(typeof setupFamily==='function')setupFamily(api,()=>session?.user.id);
     el('sync-login').onsubmit=e=>{e.preventDefault();authenticate('signin');};
     el('sync-sign-up').onclick=()=>authenticate('signup');el('sync-forgot').onclick=()=>authenticate('forgot');
     el('sync-google').onclick=async()=>{error('');const {error:err}=await api.auth.signInWithOAuth({provider:'google',options:{redirectTo:new URL('./',location.href).href}});if(err)error(describe(err));};
@@ -328,7 +329,7 @@ window.TinySoundsSync = (() => {
       // Never await Auth methods inside this callback; SDK holds its session lock.
       setTimeout(()=>{
         const changed=session?.user.id!==next?.user.id;
-        if(changed){generation++;conflict=null;error('');}
+        if(changed){if(el('family').open)el('family').close();generation++;conflict=null;error('');}
         session=next;if(event==='PASSWORD_RECOVERY')recovery=true;
         controls();if(next&&!recovery){message('Checking your private account board…');schedule(0);}else if(!next)message('Sign in to carry your buttons between devices.');
       },0);
