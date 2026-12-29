@@ -5,6 +5,7 @@ const COLORS = ['#e1e9c9', '#edd9ca', '#f1e5b8', '#cbdde4', '#e2d6e8', '#d6e5dc'
 const MAX_BUTTONS = 12, MAX_CUSTOM = 25, MAX_EXTRA_CLIPS = 2;
 const DB_NAME = 'tiny-sounds';
 const DEFAULT_PREFS = Object.freeze({
+  favorites: [],
   tapFeedback: true,
   fullScreenFlash: true,
   tapAgainToStop: true,
@@ -30,7 +31,7 @@ let flashTimer, noticeTimer, editorSession = 0, draft = null, draftExtras = null
 let recorder = null, recorderTarget = null, stream = null, recordTimer, recordStarted = 0, recordingPending = false, photoPending = false;
 let saving = false, busyBoard = false, deleteId = null;
 const settingsTabs = ['play', 'sounds', 'settings'];
-let soundsFilter = 'all';
+let soundsFilter = 'all', onlyFavorites = false;
 let settingsTab = 'play', swapTarget = null;
 let findMode = false, findTargetId = null, findScore = 0, findTimer = null;
 let storyMode = false, storyQueue = [], storyPlaying = false;
@@ -75,6 +76,26 @@ function readBoard() {
     tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
+function profile() {
+  return { prefs, itemExtras, customPresets };
+}
+function applyProfile(data) {
+  prefs = { ...DEFAULT_PREFS, ...data.prefs };
+  customPresets = data.customPresets || [];
+  itemExtras = data.itemExtras || {};
+  applyThemePrefs();
+  updateOutputGain();
+}
+function checkpoint(store, snapshot) {
+  const request = store.get('backup-index');
+  request.onsuccess = () => {
+    const entry = { key: 'backup-' + crypto.randomUUID(), time: Date.now(), count: snapshot.items.length };
+    const index = [entry, ...(request.result || [])];
+    store.put(snapshot, entry.key);
+    for (const old of index.slice(5)) store.delete(old.key);
+    store.put(index.slice(0,5), 'backup-index');
+  };
+}
 function writeBoard(next, options = {}) {
   TinyLibrary.assertLimits(next);
   const expected = options.expectedRevision ?? boardRevision;
@@ -88,7 +109,11 @@ function writeBoard(next, options = {}) {
       const latest = meta.result || syncMeta;
       nextMeta = options.meta || (options.system ? latest : { ...latest, dirty: true });
       store.put(next, 'board'); store.put(expected + 1, 'revision'); store.put(nextMeta, 'sync-meta');
-      if (options.backup) store.put(options.backup, 'board-backup');
+      const data = options.profile || profile();
+      store.put(data.prefs, 'prefs');
+      store.put(data.itemExtras, 'item-extras');
+      store.put(data.customPresets, 'custom-presets');
+      if (options.backup) checkpoint(store, {items:board, ...profile()});
     };
     tx.oncomplete = () => { boardRevision = expected + 1; syncMeta = nextMeta; resolve(); if (!options.system && !options.meta) setTimeout(() => window.TinySoundsSync?.localChanged(), 0); };
     tx.onerror = () => reject(tx.error);
@@ -103,16 +128,20 @@ function storedValue(key, value) {
     tx.oncomplete = () => resolve(req.result); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
 }
-async function persistPrefs() {
+let pendingProfile = Promise.resolve(), pendingWrites = 0;
+function persistProfile() {
+  pendingWrites++;
+  pendingProfile = pendingProfile.then(async () => {
+    try { await writeBoard(board); return true; }
+    catch (err) { notify(storageMessage(err)); return false; }
+    finally { pendingWrites--; }
+  });
+  return pendingProfile;
+}
+function persistPrefs() {
   applyThemePrefs();
   updateOutputGain();
-  if (storageOK) await storedValue('prefs', prefs).catch(() => {});
-}
-async function persistExtras() {
-  if (storageOK) await storedValue('item-extras', itemExtras).catch(() => {});
-}
-async function persistPresets() {
-  if (storageOK) await storedValue('custom-presets', customPresets).catch(() => {});
+  return persistProfile();
 }
 function applyThemePrefs() {
   document.documentElement.classList.toggle('high-contrast', Boolean(prefs.highContrast));
@@ -154,18 +183,31 @@ function applyFrameStyle(img, frame) {
 }
 
 const syncAdapter = {
-  snapshot: () => ({ items: board, revision: boardRevision, meta: { ...syncMeta } }),
-  busy: () => saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
+  snapshot: () => ({ ...profile(), items: board, revision: boardRevision, meta: { ...syncMeta } }),
+  busy: () => pendingWrites || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
   recoverAudio(item) {
     const key = savedBonusKey(item);
     return key ? TinyLibrary.bonusAudio(key) : null;
   },
-  backup: items => storedValue('board-backup', items),
-  hasBackup: async () => Boolean(await storedValue('board-backup')),
-  async replace(items, meta, expected, backup) {
+  async backup(snapshot) {
+    const tx = db.transaction('state','readwrite');
+    checkpoint(tx.objectStore('state'), snapshot);
+    await new Promise((resolve,reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+  },
+  async history() {
+    const index = await storedValue('backup-index') || [];
+    if (await storedValue('board-backup')) index.push({key:'board-backup'});
+    return index;
+  },
+  async replace(items, meta, expected, backup, data) {
     if (this.busy()) throw Object.assign(new Error('Finish editing before downloading account changes.'), { code: 'LOCAL_BUSY' });
-    await writeBoard(items, { meta, expectedRevision: expected, backup });
-    board = items; buffers.clear(); stopSound(); render(); Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item)));
+    await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data });
+    if (data) applyProfile(data);
+    $('#media-warning').hidden = true;
+    board = items; buffers.clear(); stopSound(); render(); Promise.allSettled(activeItems().map(item => decodeSound(item)));
   },
   async checkCurrent(expected) {
     return new Promise((resolve, reject) => {
@@ -179,22 +221,27 @@ const syncAdapter = {
       tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   },
-  async markUploaded(uploadedRevision, owner, remoteRevision) {
+  async markUploaded(uploadedRevision, owner, remoteRevision, base) {
     await new Promise((resolve, reject) => {
       const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state'); let next, stale;
       const revision = store.get('revision');
       revision.onsuccess = () => {
         stale = (revision.result || 0) !== boardRevision;
-        next = { owner, remoteRevision, dirty: (revision.result || 0) !== uploadedRevision };
+        if (stale) return;
+        next = { owner, remoteRevision, base, lastSync: Date.now(), dirty: (revision.result || 0) !== uploadedRevision };
         store.put(next, 'sync-meta');
       };
       tx.oncomplete = () => { if (stale) reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'), { code: 'LOCAL_STALE' })); else { syncMeta = next; resolve(); } }; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   },
-  async restore() {
+  async restore(key) {
     if (this.busy()) throw new Error('Finish editing before restoring a previous board.');
-    const backup = await storedValue('board-backup'); if (!backup) return; const previous = TinyLibrary.normalize(backup);
-    await writeBoard(previous, { backup: board }); board = previous; buffers.clear(); stopSound(); render(); Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item)));
+    const revision = boardRevision;
+    const available = await this.history();
+    if (!available.some(entry => entry.key === key)) throw new Error('That backup is no longer available.');
+    const backup = await storedValue(key);
+    const previous = TinyLibrary.normalize(Array.isArray(backup) ? backup : backup.items);
+    await this.replace(previous, null, revision, true, Array.isArray(backup) ? null : backup);
   }
 };
 function storageMessage(error) {
@@ -710,11 +757,7 @@ function showSettingsTab(name, focus = false, scroll = false) {
   }[name];
   if (name === 'settings') renderSettingsPanel();
   if (focus) $('#tab-' + name).focus({ preventScroll: true });
-  if (scroll) {
-    // The intro stays in normal flow even when the controls stick to the header.
-    const offset = $('.parent-intro').getBoundingClientRect().bottom - $('.parent-header').getBoundingClientRect().bottom;
-    if (offset < 0) $('#parents').scrollBy({ top: offset, behavior: 'instant' });
-  }
+  if (scroll) $('#parents').scrollTop = 0;
 }
 function requestDelete(item) {
   if (TinyLibrary.isLibrary(item)) return;
@@ -789,7 +832,30 @@ function render() {
   const keep = new Set(active.map(item => item.id)); keep.add('preview');
   for (const key of buffers.keys()) { if (!keep.has(key.split(':')[0])) buffers.delete(key); }
 }
-function savedCard(item, library) {
+$('#favorites').onclick = () => {
+  onlyFavorites = !onlyFavorites;
+  $('#favorites').setAttribute('aria-pressed', String(onlyFavorites));
+  $('#favorites').textContent = onlyFavorites ? '★' : '☆';
+  renderSavedCollections();
+};
+function favoriteButton(key, name) {
+  const marked = prefs.favorites.includes(key);
+  const button = iconButton(marked ? '★' : '☆', 'Favorite ' + name);
+  button.classList.add('favorite');
+  button.setAttribute('aria-pressed', String(marked));
+  button.onclick = async () => {
+    const old = prefs.favorites;
+    prefs.favorites = marked ? old.filter(id=>id!==key) : [...old,key];
+    button.disabled = true;
+    if (!await persistProfile()) prefs.favorites = old;
+    renderSavedCollections();
+    const next = [...document.querySelectorAll('.favorite')].find(b=>b.getAttribute('aria-label')===button.getAttribute('aria-label'));
+    (next || $('#favorites')).focus({preventScroll:true});
+  };
+  return button;
+}
+$('#close-sound').onclick = () => $('#sound-menu').close();
+function savedCard(item, library, key) {
   const card = document.createElement('article'); card.className = 'saved-card'; card.dataset.id = item.id; card.style.setProperty('--tile-color', effectiveColor(item));
   const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${item.name}`);
   const image = visual(item, photoFor(item)); if (image.tagName === 'IMG') image.loading = 'lazy'; preview.append(image);
@@ -798,8 +864,18 @@ function savedCard(item, library) {
   const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = item.active !== false ? 'On the play screen' : library ? TinyLibrary.byKey.get(item.catalogKey).category : 'Saved in your collection';
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'saved-toggle' + (item.active !== false ? ' selected' : ''); toggle.setAttribute('aria-label', `Use ${item.name} on play screen`); toggle.setAttribute('aria-pressed', String(item.active !== false)); toggle.textContent = item.active !== false ? '✓ On play' : '+ Add to play'; toggle.disabled = !storageOK; toggle.onclick = () => togglePlay(item.id);
   const actions = document.createElement('div'); actions.className = 'saved-actions';
-  const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'text-button'; edit.textContent = library ? 'Customize' : 'Edit'; edit.setAttribute('aria-label', `${library ? 'Customize' : 'Edit'} ${item.name}`); edit.onclick = () => openEditor(item); actions.append(edit);
-  if (!library) { const remove = iconButton('×', `Delete ${item.name}`); remove.onclick = () => requestDelete(item); actions.append(remove); }
+  const more = iconButton('•••', 'More actions for ' + item.name);
+  more.setAttribute('aria-haspopup','dialog');
+  more.onclick = () => {
+    const menu = $('#sound-menu');
+    $('#sound-title').textContent = item.name;
+    $('#sound-edit').textContent = library ? 'Customize sound' : 'Edit sound';
+    $('#sound-edit').onclick = () => { menu.close(); openEditor(item); };
+    $('#sound-delete').hidden = library;
+    $('#sound-delete').onclick = () => { menu.close(); requestDelete(item); };
+    menu.showModal();
+  };
+  actions.append(favoriteButton(key,item.name),more);
   card.append(preview, title, subtitle, toggle, actions); return card;
 }
 function bonusCard(def) {
@@ -815,7 +891,6 @@ function bonusCard(def) {
     if (customItems().length >= MAX_CUSTOM) { notify('Your 25 custom sound spaces are full. Delete a recording to add this bonus sound.'); return; }
     const item = TinyLibrary.createBonus(def.key, false);
     itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: def.key };
-    await persistExtras();
     const shouldActivate = activeItems().length < MAX_BUTTONS;
     if (shouldActivate) item.active = true;
     const ok = await commitCollection([...board, item]);
@@ -824,7 +899,9 @@ function bonusCard(def) {
       else openSwap(item);
     }
   };
-  card.append(preview, title, subtitle, toggle);
+  const actions = document.createElement('div'); actions.className = 'saved-actions';
+  actions.append(favoriteButton('bonus-' + def.key, def.name));
+  card.append(preview, title, subtitle, toggle, actions);
   return card;
 }
 function savedBonusKey(item) {
@@ -849,18 +926,20 @@ function renderSavedCollections() {
   }
   $('#sounds-tab-count').textContent = TinyLibrary.definitions.length + TinyLibrary.bonusDefinitions.length + recordings.length;
   if (soundsFilter !== 'builtin' && category === 'All') {
-    for (const item of recordings) if (matches(item.name)) list.append(savedCard(item, false));
+    for (const item of recordings) if (matches(item.name) && (!onlyFavorites || prefs.favorites.includes(item.id))) list.append(savedCard(item, false, item.id));
   }
   if (soundsFilter !== 'custom') {
     for (const def of [...TinyLibrary.definitions, ...TinyLibrary.bonusDefinitions]) {
       if (category !== 'All' && category !== def.category) continue;
       const item = def.bonus ? bonuses.get(def.key) : board.find(i => i.catalogKey === def.key);
       if (!matches(def.name) && !(item && matches(item.name))) continue;
-      list.append(item ? savedCard(item, !def.bonus) : bonusCard(def));
+      const key = def.bonus ? 'bonus-' + def.key : item.id;
+      if (onlyFavorites && !prefs.favorites.includes(key)) continue;
+      list.append(item ? savedCard(item, !def.bonus, key) : bonusCard(def));
     }
   }
   $('#library-preview-status').textContent = list.childElementCount ? 'Tap a picture to preview a sound.' :
-    soundsFilter === 'custom' && !recordings.length ? 'Choose “Add a sound” to make your first recording.' : 'No sounds found. Try another search or filter.';
+    onlyFavorites ? 'No favorites here. Turn off the star filter and tap a star to save a sound.' : soundsFilter === 'custom' && !recordings.length ? 'Choose “Add a sound” to make your first recording.' : 'No sounds found. Try another search or filter.';
 }
 function renderSettingsPanel() {
   $('#pref-tap-feedback').checked = Boolean(prefs.tapFeedback);
@@ -898,7 +977,7 @@ function renderSettingsPanel() {
     del.onclick = async (e) => {
       e.stopPropagation();
       customPresets = customPresets.filter(x => x.id !== p.id);
-      await persistPresets();
+      if (!await persistProfile()) return;
       renderSettingsPanel();
     };
     wrap.append(btn, del); host.append(wrap);
@@ -916,7 +995,7 @@ async function applyPreset(preset) {
       const found = working.find(i => TinyLibrary.isLibrary(i) && i.catalogKey === key);
       if (found) targetIds.push(found.id);
     }
-    let addedBonus = false;
+
     for (const bkey of (preset.bonusKeys || [])) {
       const existing = working.find(i => !TinyLibrary.isLibrary(i) && savedBonusKey(i) === bkey);
       if (existing) { targetIds.push(existing.id); continue; }
@@ -925,11 +1004,11 @@ async function applyPreset(preset) {
         if (def) {
           const item = TinyLibrary.createBonus(bkey, false);
           itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: bkey };
-          working.push(item); targetIds.push(item.id); addedBonus = true;
+          working.push(item); targetIds.push(item.id);
         }
       }
     }
-    if (addedBonus) await persistExtras();
+
   }
   const activeSet = new Set(targetIds.slice(0, MAX_BUTTONS));
   const ordered = [];
@@ -959,7 +1038,7 @@ $('#save-preset-form').onsubmit = async (e) => {
   if (!name) { notify('Enter a name for this preset.'); return; }
   if (!active.length) { notify('Put at least one sound on play first.'); return; }
   customPresets.push({ id: crypto.randomUUID(), name, emoji: effectiveEmoji(active[0]), ids: active.map(i => i.id) });
-  await persistPresets();
+  if (!await persistProfile()) return;
   $('#preset-name').value = '';
   renderSettingsPanel();
   notify(`Saved preset “${name}”.`);
@@ -1058,7 +1137,10 @@ function blobToDataURL(blob) {
   });
 }
 async function dataURLToBlob(url) {
-  const res = await fetch(url); return await res.blob();
+  if (typeof url !== 'string' || !/^data:(audio\/[a-z0-9.+-]+|image\/jpeg)(;[^,]*)?;base64,/i.test(url)) throw new Error('Invalid backup media.');
+  const blob = await (await fetch(url)).blob();
+  if (!blob.size || blob.size > 5242880) throw new Error('Empty or oversized backup media.');
+  return blob;
 }
 $('#export-board').onclick = async () => {
   try {
@@ -1095,22 +1177,29 @@ $('#export-board').onclick = async () => {
 $('#import-board').onclick = () => $('#import-file').click();
 $('#import-file').onchange = async (event) => {
   const file = event.target.files[0]; event.target.value = ''; if (!file) return;
+  const revision = boardRevision;
   try {
     if (file.size > 40 * 1024 * 1024) throw new Error('Backup file is larger than 40 MB.');
     const data = JSON.parse(await file.text());
     if (data?.format !== 'tiny-sounds-backup' || !Array.isArray(data.items)) throw new Error('Not a valid Tiny Sounds backup file.');
     const restored = [];
+    if (!data.items.length || data.items.length > 50) throw new Error('Invalid board size.');
     for (const raw of data.items) {
       const lib = raw.kind === 'library' && TinyLibrary.byKey.has(raw.catalogKey);
       const audio = lib ? TinyLibrary.audio(raw.catalogKey) : (raw.audio?.dataUrl ? await dataURLToBlob(raw.audio.dataUrl) : null);
-      if (!audio) continue;
+      if ((raw.color && !/^#[0-9a-f]{6}$/i.test(raw.color)) || (raw.emoji && (typeof raw.emoji !== 'string' || raw.emoji.length>16))) throw new Error('Invalid tile appearance.');
+      if (!audio || !audio.type.startsWith('audio/') || !/^[a-f0-9-]{36}$/i.test(raw.id) || restored.some(i=>i.id===raw.id) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length>32) throw new Error('Missing audio or invalid sound. Your board is unchanged.');
       const photo = raw.photo?.dataUrl ? await dataURLToBlob(raw.photo.dataUrl) : null;
+      if (raw.photo && photo?.type !== 'image/jpeg') throw new Error('Invalid photo.');
       restored.push({ id: raw.id, name: raw.name, emoji: raw.emoji || '☺', color: raw.color || COLORS[0], demo: lib, demoKey: lib ? raw.catalogKey : null, demoVersion: lib ? TinyLibrary.byKey.get(raw.catalogKey).version : null, kind: lib ? 'library' : 'custom', catalogKey: lib ? raw.catalogKey : null, active: raw.active !== false, audio, photo });
     }
     const normalized = TinyLibrary.normalize(restored);
     const nextExtras = {};
     if (data.itemExtras && typeof data.itemExtras === 'object') {
       for (const [id, ex] of Object.entries(data.itemExtras)) {
+        if (!restored.some(item=>item.id===id)) continue;
+        if (ex.extraClips && (!Array.isArray(ex.extraClips) || ex.extraClips.length>2 || ex.extraClips.some(c=>!c?.dataUrl))) throw new Error('Invalid extra clips.');
+        if (ex.spokenLabel && !ex.spokenLabel.dataUrl) throw new Error('Invalid spoken label.');
         nextExtras[id] = {
           colorOverride: ex.colorOverride || null,
           emojiOverride: ex.emojiOverride || null,
@@ -1124,12 +1213,10 @@ $('#import-file').onchange = async (event) => {
         };
       }
     }
-    await writeBoard(normalized, { backup: board });
-    board = normalized;
-    if (data.prefs && typeof data.prefs === 'object') { prefs = { ...DEFAULT_PREFS, ...data.prefs }; await persistPrefs(); }
-    itemExtras = nextExtras; await persistExtras();
-    if (Array.isArray(data.customPresets)) { customPresets = data.customPresets; await persistPresets(); }
-    buffers.clear(); stopSound(); render(); Promise.allSettled(activeItems().map(item => decodeSound(item)));
+    const next = { prefs:data.prefs || {}, itemExtras:nextExtras, customPresets:data.customPresets || [] };
+    BoardSync.validateProfile(next);
+    if (!confirm('Replace this board with the imported sounds and settings? A backup will be kept on this device.')) return;
+    await syncAdapter.replace(normalized, null, revision, true, next);
     $('#backup-status').textContent = `Imported ${board.length} sounds! Previous board saved as backup.`;
     notify('Backup imported.');
   } catch (err) { $('#backup-status').textContent = `Import failed: ${err?.message || 'invalid file.'}`; }
@@ -1494,10 +1581,11 @@ $('#editor-form').onsubmit = async event => {
   if (next.filter(i => i.active !== false).length > MAX_BUTTONS) { editorError('The play screen has 12 sounds. Save this one with Show on the play screen unchecked, then swap it in.'); return; }
   saving = true; $('#save').disabled = true;
   try {
-    await writeBoard(next); board = next;
-    itemExtras[item.id] = cloneExtras(draftExtras);
-    if (!library || personalized) { itemExtras[item.id].colorOverride = null; itemExtras[item.id].emojiOverride = null; }
-    await persistExtras();
+    const extra = cloneExtras(draftExtras);
+    if (!library || personalized) { extra.colorOverride = null; extra.emojiOverride = null; }
+    const data = { ...profile(), itemExtras: { ...itemExtras, [item.id]: extra } };
+    await writeBoard(next, { profile: data, backup: Boolean(original && !personalized) });
+    board = next; itemExtras = data.itemExtras;
     for (const key of [...buffers.keys()]) if (key.startsWith(item.id)) buffers.delete(key);
     await decodeSound(item).catch(() => {}); render();
     saving = false; closeEditor(); navigator.storage?.persist?.().catch(() => {});
@@ -1508,8 +1596,11 @@ $('#confirm-delete').onclick = async () => {
   if (busyBoard) return; busyBoard = true; $('#confirm-delete').disabled = true; $('#keep').disabled = true;
   try {
     const next = board.filter(item => item.id !== deleteId);
-    await writeBoard(next);
-    delete itemExtras[deleteId]; await persistExtras();
+    const data = { ...profile(), itemExtras: { ...itemExtras },
+      prefs: {...prefs, favorites: prefs.favorites.filter(id=>id!==deleteId)} };
+    delete data.itemExtras[deleteId];
+    await writeBoard(next, { profile:data, backup:true });
+    applyProfile(data);
     for (const key of [...buffers.keys()]) if (key.startsWith(deleteId)) buffers.delete(key);
     board = next; render(); $('#delete-dialog').close();
   } catch (error) { $('#delete-error').textContent = storageMessage(error); $('#delete-error').hidden = false; }
@@ -1571,17 +1662,54 @@ async function setupOffline() {
     update(); window.addEventListener('online', update); window.addEventListener('offline', update);
   } catch { status.textContent = 'Offline setup failed. Open on HTTPS or localhost, then reload.'; }
 }
+// Read user media without decoding every sound into memory. Never discard a damaged recording.
+async function checkMedia(items) {
+  const damaged = new Set();
+  let repaired = false;
+  const checked = [];
+  for (let item of items) {
+    const ex = extrasFor(item);
+    if (TinyLibrary.isLibrary(item)) {
+      const audio = TinyLibrary.audio(item.catalogKey);
+      // Always use the installed bundle, even if an old IndexedDB reference went stale.
+      item = {...item,audio};
+    }
+    const files = [TinyLibrary.isLibrary(item) ? null : item.audio, item.photo, ex.spokenLabel,
+      ...(ex.extraClips || []).map(c=>c.audio)];
+    for (const [index,file] of files.entries()) {
+      if (!file && (index || TinyLibrary.isLibrary(item))) continue;
+      try {
+        if (!file?.size || !(await file.arrayBuffer()).byteLength) throw new Error('Empty file');
+      } catch {
+        const audio = index === 0 && syncAdapter.recoverAudio(item);
+        if (audio) { item = {...item,audio}; repaired = true; }
+        else damaged.add(item.name);
+      }
+    }
+    checked.push(item);
+  }
+  const warning = $('#media-warning');
+  warning.hidden = !damaged.size;
+  warning.textContent = damaged.size ? 'Some files could not be read. Check these sounds or restore a backup — ' + [...damaged].join(', ') : '';
+  return {checked,repaired};
+}
 (async () => {
   try {
     db = await openDatabase(); storageOK = true; const saved = await readBoard();
     if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
       board = upgradeDemoSounds(saved);
-      if (board.some((item, index) => item !== saved[index])) await writeBoard(board, { system: true });
+      const upgraded = board.some((item,index)=>item!==saved[index]);
+      const {checked,repaired} = await checkMedia(board);
+      board = checked;
+      if (upgraded || repaired) await writeBoard(board, { system: true });
     }
   } catch (error) { storageOK = false; if (!board.length) board = defaultBoard(); notify('Device storage is unavailable. Demo play works, but changes cannot be saved.'); }
   applyThemePrefs();
   // Decode before showing the board, avoiding a decoding delay on the first tap.
   await Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item))); initialized = true; render(); setupOffline();
   if (storageOK) window.TinySoundsSync?.start(syncAdapter).catch(() => { $('#sync-status').textContent = 'Sync could not start. Your saved board still plays on this device.'; });
-  else { $('#sync-status').textContent = 'Enable device storage to use private sync.'; $('#sync-login').inert = true; }
+  else {
+    $('#open-account').onclick = () => $('#account').showModal();
+    $('#close-account').onclick = () => $('#account').close();
+    $('#sync-status').textContent = 'Enable device storage to use private sync.'; $('#sync-login').inert = true; }
 })();

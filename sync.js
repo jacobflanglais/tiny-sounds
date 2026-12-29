@@ -5,7 +5,8 @@ window.TinySoundsSync = (() => {
   const BUCKET = 'tiny-sounds-media';
   let api, adapter, session = null, running = false, timer, conflict = null, authBusy = false, generation = 0;
   let recovery = false, muted = false;
-  const mediaPaths = items => new Set(items.flatMap(item => [item.audio?.path,item.photo?.path].filter(Boolean)));
+  const extraFiles = ex => [ex?.spokenLabel, ...(ex?.extraClips || []).map(c=>c.audio)].filter(Boolean);
+  const mediaPaths = items => new Set(items.flatMap(item => [item.audio?.path,item.photo?.path,...extraFiles(item.extras).map(file=>file.path)].filter(Boolean)));
   const offline = () => !navigator.onLine;
   const isLocalBusy = () => adapter?.busy() || false;
   const message = text => { el('sync-status').textContent = text; };
@@ -27,7 +28,16 @@ window.TinySoundsSync = (() => {
     el('sync-conflict').hidden = !conflict || !signed;
     for(const id of ['sync-now','sync-use-local','sync-use-cloud','sync-sign-out','sync-restore']) el(id).disabled = running || authBusy;
     for(const id of ['sync-sign-in','sync-sign-up','sync-google','sync-forgot']) el(id).disabled = authBusy;
-    el('sync-badge').textContent = signed ? (offline()?'Offline copy':conflict?'Choose a board':running?'Syncing…':'Private sync') : 'On this device';
+    const meta = adapter.snapshot().meta;
+    const linked = signed && meta.owner === session.user.id;
+    const issue = !el('sync-error').hidden && el('sync-error').textContent;
+    const badge = el('sync-badge');
+    badge.textContent = offline() ? 'Offline' : recovery ? 'Reset password' : issue ? 'Sync issue' : conflict ? 'Compare' :
+      !signed ? 'Account' : running ? 'Syncing…' : !linked || meta.dirty ? 'Pending' : 'Synced';
+    badge.className = issue || conflict ? 'attention' : '';
+    el('sync-last').textContent = linked && meta.lastSync ? 'Last synced ' + new Date(meta.lastSync).toLocaleString() : '';
+    el('sync-now').disabled = running || authBusy || Boolean(conflict);
+
   }
   function schedule(delay=700) {
     clearTimeout(timer); if(!adapter || !session || recovery || muted)return;
@@ -50,7 +60,8 @@ window.TinySoundsSync = (() => {
       if(item.active!==undefined&&typeof item.active!=='boolean')throw fail('An account play selection could not be read.');
       if(item.kind!==undefined&&!['library','custom'].includes(item.kind))throw fail('An account sound type could not be read.');
       if(item.audio?.builtin && (item.kind!=='library'||item.catalogKey!==item.audio.builtin||!TinyLibrary.byKey.has(item.catalogKey)||item.photo))throw fail('Update this app to use the account sound library.');
-      for(const file of [item.audio,item.photo].filter(file=>file&&!file.builtin)){
+      if (item.extras && (!Array.isArray(item.extras.extraClips) || item.extras.extraClips.length>2 || extraFiles(item.extras).some(f=>f.builtin || !f.type?.startsWith('audio/')))) throw fail('Invalid account clips.');
+      for(const file of [item.audio,item.photo,...extraFiles(item.extras)].filter(file=>file&&!file.builtin)){
         if(typeof file.path!=='string'||!new RegExp(`^${userId}/[0-9a-f]{64}\\.bin$`).test(file.path)||typeof file.type!=='string'||!/^(audio\/[a-z0-9.+-]+|image\/jpeg)(;.*)?$/i.test(file.type))throw fail('An account recording or photo could not be read.');
       }
       if(!item.audio)throw fail('An account button is missing its recording.');
@@ -61,7 +72,7 @@ window.TinySoundsSync = (() => {
   async function decodeCloud(remote,local) {
     const userId=session.user.id;
     const items=validateManifest(remote.items,userId), cache=new Map();
-    for(const item of local.items.filter(item=>!TinyLibrary.isLibrary(item)))for(const blob of [item.audio,item.photo].filter(Boolean)){
+    for(const item of local.items)for(const blob of [TinyLibrary.isLibrary(item)?null:item.audio,item.photo,...extraFiles(local.itemExtras?.[item.id])].filter(Boolean)){
       if(!(blob instanceof Blob))continue;
       // Local files only save a download. A missing file must not block the account board.
       try{cache.set(await filePath(blob,userId),blob);}
@@ -75,15 +86,26 @@ window.TinySoundsSync = (() => {
       if(await filePath(blob,userId)!==info.path)throw fail('A synced file did not pass its integrity check. Please sync again.');
       cache.set(info.path,blob);return blob;
     }
-    const result=[];
-    for(const item of items)result.push({...item,audio:await download(item.audio),photo:await download(item.photo)});
-    return TinyLibrary.normalize(result);
+    const result=[], itemExtras={};
+    for(const {settings, extras, ...item} of items){
+      result.push({...item,audio:await download(item.audio),photo:await download(item.photo)});
+      if(extras) itemExtras[item.id]={
+        ...extras, spokenLabel:await download(extras.spokenLabel),
+        extraClips:await Promise.all(extras.extraClips.map(async c=>({id:c.id,audio:await download(c.audio)})))
+      };
+    }
+    const settings=items[0]?.settings;
+    if(!settings && Object.keys(itemExtras).length)throw fail('Missing sync settings. Your board is unchanged.');
+    const profile=settings ? {prefs:settings.prefs,customPresets:settings.customPresets,itemExtras} : null;
+    if(profile)BoardSync.validateProfile(profile);
+    return {items:TinyLibrary.normalize(result),profile};
   }
   async function filePath(blob,userId) {
     const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
     return `${userId}/${[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('')}.bin`;
   }
-  async function encodeLocal(items,remote,uploaded) {
+  async function encodeLocal(snap,remote,uploaded) {
+    const items=snap.items;
     const userId=session.user.id;
     const known=mediaPaths(remote?.items || []), result=[];
     async function upload(item,field){
@@ -95,18 +117,18 @@ window.TinySoundsSync = (() => {
         if(!unreadable(err))throw err;
         const recovered=field==='audio' && adapter.recoverAudio?.(item);
         if(!recovered){
-          const action=field==='audio'?'Re-record the sound':'Replace the photo';
-          throw fail(`Couldn’t read the ${field==='audio'?'recording':'photo'} for “${item.name}” on this device. ${action} or remove the button to sync.`);
+          const action=field==='audio'?'Re-record the sound':field==='photo'?'Replace the photo':'Replace the clip';
+          throw fail(`Couldn’t read the ${field==='audio'?'recording':field==='photo'?'photo':'extra clip'} for “${item.name}” on this device. ${action} or remove the button to sync.`);
         }
         blob=recovered;
         path=await filePath(blob,userId);
       }
       const type=blob.type || 'audio/webm';
       if(session?.user.id!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
-      if(!known.has(path)){
+      if(uploaded && !known.has(path)){
         const {error:err}=await api.storage.from(BUCKET).upload(path,blob,{contentType:type.split(';')[0],upsert:false,cacheControl:'3600'});
         if(err && String(err.statusCode || err.status)!=='409' && !/already exists|duplicate/i.test(err.message))throw err;
-        known.add(path);uploaded.add(path);
+        known.add(path);if(!err)uploaded.add(path);
       }
       return {path,type};
     }
@@ -115,7 +137,15 @@ window.TinySoundsSync = (() => {
       const library=TinyLibrary.isLibrary(item);
       const audio=library?{builtin:item.catalogKey,version:TinyLibrary.byKey.get(item.catalogKey).version,type:'audio/mpeg'}:await upload(item,'audio'),photo=item.photo?await upload(item,'photo'):null;
       result.push({id:item.id,name:item.name,emoji:item.emoji||'☺',color:item.color,demo:Boolean(item.demo),demoKey:item.demoKey||null,demoVersion:item.demoVersion||null,kind:library?'library':'custom',catalogKey:library?item.catalogKey:null,active:item.active!==false,audio,photo});
+      const ex=snap.itemExtras?.[item.id];
+      if(ex){
+        const extraClips=[];
+        for(const clip of ex.extraClips || [])extraClips.push({id:clip.id,audio:await upload({name:item.name,clip:clip.audio},'clip')});
+        const spokenLabel=ex.spokenLabel?await upload({name:item.name,clip:ex.spokenLabel},'clip'):null;
+        result.at(-1).extras={...ex,extraClips,spokenLabel};
+      }
     }
+    if(result.length && snap.prefs)result[0].settings={prefs:snap.prefs,customPresets:snap.customPresets};
     return result;
   }
   async function cleanup(oldItems,newItems) {
@@ -124,9 +154,9 @@ window.TinySoundsSync = (() => {
     if(retired.length)await api.storage.from(BUCKET).remove(retired);
   }
   async function takeCloud(remote,snap,backup,gen,userId) {
-    const items=remote?await decodeCloud(remote,snap):TinyLibrary.normalize([]);
+    const {items,profile}=remote?await decodeCloud(remote,snap):{items:TinyLibrary.normalize([])};
     if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
-    await adapter.replace(items,{owner:userId,remoteRevision:remote?.revision||0,dirty:!remote},snap.revision,backup?snap.items:null);
+    await adapter.replace(items,{owner:userId,remoteRevision:remote?.revision||0,dirty:!remote,base:remote?.items,lastSync:Date.now()},snap.revision,backup?snap.items:null,profile);
     conflict=null;error('');message(remote?'Up to date. Your buttons are available on your signed-in devices.':'Empty account board selected. Syncing your choice…');
   }
   async function pruneOrphans(remoteItems,userId) {
@@ -147,25 +177,46 @@ window.TinySoundsSync = (() => {
       if(saveAlternate && remote){
         const alternate=await decodeCloud(remote,snap);
         if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
-        await adapter.backup(alternate);
+        await adapter.backup({items:alternate.items,...(alternate.profile || {prefs:{},customPresets:[],itemExtras:{}})});
       }
       // Recover quota consumed by interrupted uploads, including earlier browser sessions.
       await pruneOrphans(remote?.items,userId);
-      const items=await encodeLocal(snap.items,remote,uploaded);
+      const items=await encodeLocal(snap,remote,uploaded);
+      if(new Blob([JSON.stringify(items)]).size>131072)throw fail('The board is too large to sync. Remove unused presets and try again.');
       if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
       await adapter.checkCurrent(snap.revision);
       const {data,error:err}=await api.rpc('tiny_sounds_save_board',{p_expected_revision:remote?.revision||0,p_items:items});
       if(err){if(err.code==='PT409')throw fail('The account board changed again. Please choose a version.','CONFLICT');throw err;}
       committed=true;
       if(gen!==generation || session?.user.id!==userId)return;
-      await adapter.markUploaded(snap.revision,userId,data.revision);
+      await adapter.markUploaded(snap.revision,userId,data.revision,items);
       conflict=null;error('');message(adapter.snapshot().meta.dirty?'Newer changes are saved here and waiting to sync.':'Up to date. Your buttons are available on your signed-in devices.');
       await cleanup(remote?.items,items).catch(()=>{});
     }finally{
       if(!committed && uploaded.size && session?.user.id===userId)await api.storage.from(BUCKET).remove([...uploaded]).catch(()=>{});
     }
   }
-  function ask(remote,snap,userId) {
+  async function compare(remote,snap,userId,gen,canMerge) {
+    let local;
+    try { local=await encodeLocal(snap,remote,null); }
+    catch(err) {
+      // An unreadable device file must not prevent choosing the account board.
+      if(!snapshotStill(snap,gen,userId))return;
+      error(describe(err));
+    }
+    if(!snapshotStill(snap,gen,userId))throw fail('Changes pending.','LOCAL_CHANGED');
+    const cloud=remote?.items || [];
+    const merged=canMerge && local && BoardSync.merge(snap.meta.base,local,cloud);
+    if(merged){
+      conflict=null;
+      const {items,profile}=await decodeCloud({items:merged},snap);
+      if(!snapshotStill(snap,gen,userId))throw fail('Changes pending.','LOCAL_CHANGED');
+      await adapter.replace(items,{...snap.meta,remoteRevision:remote.revision,base:cloud,dirty:true},snap.revision,snap.items,profile);
+      message('Combined changes from both devices. Saving to your account…');
+      return;
+    }
+    el('sync-differences').textContent=local ? BoardSync.differences(local,cloud).join('\n') || 'Both boards have the same sounds.' : 'Some files could not be compared.';
+
     conflict={remote,snapshotRevision:snap.revision,userId};
     el('sync-conflict-message').textContent=`This device has ${snap.items.length} buttons. Your account has ${remote?.items?.length||0}. Both versions will be kept until you choose.`;
     message('Choose a board below to finish syncing.');controls();
@@ -174,26 +225,32 @@ window.TinySoundsSync = (() => {
     if(!adapter || !session || running || recovery || muted)return;
     if(offline()){message('Offline. Your board plays here; changes will sync when you reconnect.');controls();return;}
     if(isLocalBusy()){schedule(1500);return;}
-    if(conflict && !choice){controls();return;}
-    running=true;controls();
+    if(conflict && !choice && conflict.snapshotRevision===adapter.snapshot().revision){controls();return;}
+    running=true;error('');controls();
     const gen=generation,userId=session.user.id;let snap;
     try{
       await adapter.checkCurrent();snap=adapter.snapshot();
       const remote=await readCloud();
       if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
       const linked=snap.meta.owner===userId;
-      if(choice==='cloud'){await takeCloud(remote,snap,true,gen,userId);}
+      if(choice && (!conflict || conflict.userId!==userId || conflict.snapshotRevision!==snap.revision || conflict.remote?.revision!==remote?.revision)){
+        await compare(remote,snap,userId,gen,false);
+        message('A board changed. Review the updated differences before choosing.');
+      }
+      else if(choice==='cloud'){await takeCloud(remote,snap,true,gen,userId);}
       else if(choice==='local'){await pushCloud(remote,snap,true,gen,userId);}
       else if(!linked){
-        const starters=!snap.meta.owner&&!snap.meta.dirty&&TinyLibrary.isStarter(snap.items);
+        const starters=!snap.meta.owner&&!snap.meta.dirty&&!snap.customPresets?.length&&!Object.keys(snap.itemExtras || {}).length&&TinyLibrary.isStarter(snap.items);
         if(remote && starters)await takeCloud(remote,snap,true,gen,userId);
         else if(!remote && !snap.meta.owner)await pushCloud(remote,snap,false,gen,userId);
-        else ask(remote,snap,userId);
+        else await compare(remote,snap,userId,gen,false);
       }else if(snap.meta.dirty){
-        if((remote?.revision||0)!==(snap.meta.remoteRevision||0))ask(remote,snap,userId);
+        if((remote?.revision||0)!==(snap.meta.remoteRevision||0))await compare(remote,snap,userId,gen,true);
         else await pushCloud(remote,snap,false,gen,userId);
-      }else if((remote?.revision||0)!==(snap.meta.remoteRevision||0))await takeCloud(remote,snap,false,gen,userId);
-      else {error('');message('Up to date. Your buttons are available on your signed-in devices.');}
+      }else if((remote?.revision||0)!==(snap.meta.remoteRevision||0))await takeCloud(remote,snap,true,gen,userId);
+      else {
+        if(!snap.meta.base || !snap.meta.lastSync)await adapter.markUploaded(snap.revision,userId,remote?.revision||0,remote?.items || []);
+        error('');message('Up to date. Your buttons are available on your signed-in devices.');}
     }catch(err){
       if(gen===generation){
         if(err.code==='LOCAL_STALE'){muted=true;error(err.message);message('Reopen this window to sync its latest saved board.');}
@@ -202,10 +259,21 @@ window.TinySoundsSync = (() => {
       }
     }finally{
       running=false;controls();await refreshBackup();
-      if(session&&!conflict)schedule(adapter.snapshot().meta.dirty?2500:30000);
+      if(session&&!conflict)schedule(adapter.snapshot().meta.dirty && el('sync-error').hidden ? 2500 : 30000);
     }
   }
-  async function refreshBackup(){if(adapter)el('sync-restore').hidden=!(await adapter.hasBackup());}
+  async function refreshBackup(){
+    if(!adapter?.history)return;
+    const entries=await adapter.history(), list=el('backup-history');
+    const selected=el('account').open ? list.value : '';
+    list.replaceChildren();
+    for(const entry of entries){
+      const label=entry.time ? new Date(entry.time).toLocaleString(undefined,{dateStyle:'short',timeStyle:'medium'})+' · '+entry.count+' sounds' : 'Previous board (sounds only)';
+      list.add(new Option(label,entry.key));
+    }
+    if(entries.some(entry=>entry.key===selected))list.value=selected;
+    el('history-controls').hidden=!entries.length;
+  }
   async function authenticate(mode) {
     if(authBusy)return;if(offline()){error('Connect to the internet to sign in. Your saved board still works offline.');return;}
     const email=el('sync-email').value.trim(),password=el('sync-password').value;
@@ -225,6 +293,16 @@ window.TinySoundsSync = (() => {
   }
   async function start(localAdapter) {
     adapter=localAdapter;
+    el('open-account').onclick=()=>{ el('backup-history').selectedIndex=-1; el('account').showModal(); refreshBackup(); };
+    el('close-account').onclick=()=>el('account').close();
+    el('sync-restore').onclick=async()=>{
+      if(running || !confirm('Restore this backup? Your current board will be saved first.'))return;
+      try{
+        await adapter.restore(el('backup-history').value);
+        await refreshBackup();error('');message('Previous board restored on this device.');schedule();
+      }catch(err){error(describe(err));}
+    };
+    await refreshBackup();
     if(!window.supabase?.createClient || !window.TINY_SOUNDS_CLOUD){message('Private sync is unavailable. Your local board still works.');return;}
     const timeoutFetch=(input,init={})=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -243,12 +321,11 @@ window.TinySoundsSync = (() => {
       authBusy=false;muted=false;controls();
     };
     el('sync-recovery').onsubmit=async e=>{e.preventDefault();if(!el('sync-new-password').reportValidity())return;const {error:err}=await api.auth.updateUser({password:el('sync-new-password').value});if(err)error(describe(err));else{el('sync-new-password').value='';recovery=false;controls();schedule(0);}};
-    el('sync-restore').onclick=async()=>{if(running)return;try{await adapter.restore();error('');message('Previous board restored on this device.');schedule();}catch(err){error(describe(err));}};
     api.auth.onAuthStateChange((event,next)=>{
       // Never await Auth methods inside this callback; SDK holds its session lock.
       setTimeout(()=>{
         const changed=session?.user.id!==next?.user.id;
-        if(changed){generation++;conflict=null;}
+        if(changed){generation++;conflict=null;error('');}
         session=next;if(event==='PASSWORD_RECOVERY')recovery=true;
         controls();if(next&&!recovery){message('Checking your private account board…');schedule(0);}else if(!next)message('Sign in to carry your buttons between devices.');
       },0);
@@ -257,8 +334,8 @@ window.TinySoundsSync = (() => {
     if(session){message('Checking your private account board…');schedule(0);}
     await refreshBackup();
     new MutationObserver(()=>{if(!el('parents').hidden)schedule(0);}).observe(el('parents'),{attributes:true,attributeFilter:['hidden']});
-    addEventListener('online',()=>schedule(0));addEventListener('offline',()=>{controls();if(session)message('Offline. Changes will sync when you reconnect.');});
+    addEventListener('online',()=>{controls();schedule(0);});addEventListener('offline',()=>{controls();if(session)message('Offline. Changes will sync when you reconnect.');});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(0);});
   }
-  return {start,localChanged:()=>{if(adapter){error('');if(session)message(offline()?'Saved here. Waiting for a connection.':'Saved here. Syncing your changes…');schedule();}}};
+  return {start,localChanged:()=>{if(adapter){error('');controls();if(session)message(offline()?'Saved here. Waiting for a connection.':'Saved here. Syncing your changes…');schedule();}}};
 })();

@@ -17,6 +17,7 @@
   <script src="./catalog.js" defer></script>
   <script src="./vendor/supabase.js" defer></script>
   <script src="./sync-config.js" defer></script>
+  <script src="./board-sync.js" defer></script>
   <script src="./sync.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -49,12 +50,13 @@
         <rect width="34" height="34" rx="10" fill="#263e34"/><rect x="37" width="34" height="34" rx="10" fill="#df855b"/>
         <rect y="37" width="34" height="34" rx="10" fill="#df855b"/><rect x="37" y="37" width="34" height="34" rx="10" fill="#263e34"/>
         <g fill="#f6f2e9"><circle cx="17" cy="17" r="4"/><circle cx="54" cy="17" r="4"/><circle cx="17" cy="54" r="4"/><circle cx="54" cy="54" r="4"/></g>
-      </svg> tiny sounds<span class="wordmark-dot">.</span></a><button id="back" class="button dark">Back to play <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 13 3M4 3h9v9"/></svg></button></header>
+      </svg> tiny sounds<span class="wordmark-dot">.</span></a>
+        <button id="open-account" aria-haspopup="dialog" title="Account & sync"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg><span class="sr-only">Account &amp; sync </span><span id="sync-badge">Account</span></button>
+        <button id="back" class="button dark" aria-label="Back to play">Play <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 13 3M4 3h9v9"/></svg></button></header>
       <div id="update-banner" class="update-banner" role="status" hidden>
         <span>✨ A new version of Tiny Sounds is ready.</span>
         <button id="refresh-app" type="button" class="button dark">Refresh now</button>
       </div>
-      <div class="parent-intro"><div><p class="eyebrow">A LITTLE SPACE FOR GROWN-UPS</p><h1>Familiar faces.<br>Favorite sounds.</h1><p class="intro-copy">Make their little world sound like home.</p></div><div class="intro-doodle" aria-hidden="true">✺<span>made for<br>little hands</span></div></div>
       <div class="settings-controls"><div class="collection-heading"><div><h2><span id="settings-heading">On the play screen</span> <span id="count"></span></h2><p id="collection-helper">Keep 12 favorites on play. Swap them whenever you like.</p></div><button id="add" class="button dark"><span aria-hidden="true">＋</span> Add a sound</button></div>
       <div class="settings-tabs" role="tablist" aria-label="Soundboard settings">
         <button id="tab-play" role="tab" aria-label="Play screen" aria-selected="true" aria-controls="panel-play" tabindex="0">Play <span id="active-tab-count" aria-hidden="true">4</span></button>
@@ -62,6 +64,7 @@
         <button id="tab-settings" role="tab" aria-label="Presets and settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1">Modes</button>
       </div>
       </div>
+      <p id="media-warning" role="status" hidden></p>
       <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div id="edit-list" class="edit-list"></div></section>
       <section id="panel-sounds" role="tabpanel" aria-labelledby="tab-sounds" hidden>
         <div class="source-pills" role="group" aria-label="Sound source">
@@ -69,7 +72,7 @@
           <button data-source="builtin" aria-pressed="false">Built-in</button>
           <button data-source="custom" aria-pressed="false">My recordings</button>
         </div>
-        <div class="library-tools"><label class="sr-only" for="library-search">Find a sound</label><input id="library-search" type="search" placeholder="Find a sound…" autocomplete="off"><label class="sr-only" for="library-category">Built-in sound category</label><select id="library-category"><option value="All">All categories</option><option>Animals</option><option>Vehicles</option><option>Music</option><option>Things</option><option>Nature</option><option>Silly</option></select></div>
+        <div class="library-tools"><button id="favorites" aria-label="Show favorites only" aria-pressed="false" title="Favorites only">☆</button><label class="sr-only" for="library-search">Find a sound</label><input id="library-search" type="search" placeholder="Find a sound…" autocomplete="off"><label class="sr-only" for="library-category">Built-in sound category</label><select id="library-category"><option value="All">Category</option><option>Animals</option><option>Vehicles</option><option>Music</option><option>Things</option><option>Nature</option><option>Silly</option></select></div>
         <p id="library-preview-status" class="helper" role="status"></p><div id="library-list" class="saved-list"></div>
       </section>
       <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -152,20 +155,31 @@
           <p id="backup-status" class="helper" role="status"></p>
         </div>
       </section>
-      <section class="sync-panel" aria-labelledby="sync-title">
-        <div class="sync-heading"><div><p class="eyebrow">THE SAME LITTLE WORLD, EVERYWHERE</p><h2 id="sync-title">Your family, in sync.</h2><p id="sync-status" role="status">Sign in to carry your buttons between devices.</p></div><span id="sync-badge" class="sync-badge">On this device</span></div>
+      <dialog id="account" aria-labelledby="sync-title">
+        <div class="dialog-heading"><h2 id="sync-title">Account &amp; sync</h2><button id="close-account" class="icon-button" aria-label="Close account">×</button></div>
+        <p id="sync-status" role="status">Sign in to carry your buttons between devices.</p>
+        <p id="sync-last" class="helper"></p>
         <form id="sync-login" class="sync-login">
-          <p class="helper">Use the same account on every device. Photos and recordings stay private to your sign-in.</p>
+          <p class="helper">Use the same account on every device. Photos, recordings, extra clips, spoken labels, favorites, presets and settings sync to your private account.</p>
           <div class="sync-fields"><div><label class="field-label" for="sync-email">Email</label><input id="sync-email" type="email" autocomplete="username" required placeholder="you@example.com"></div><div><label class="field-label" for="sync-password">Password</label><input id="sync-password" type="password" autocomplete="current-password" required minlength="8" placeholder="Your password"></div></div>
           <div class="sync-actions"><button id="sync-sign-in" class="button dark" type="submit">Sign in & sync</button><button id="sync-sign-up" class="button light" type="button">Create account</button><button id="sync-google" class="button light" type="button">Continue with Google</button><button id="sync-forgot" class="text-button" type="button">Forgot password?</button></div>
-          <p class="helper">Already use Quorum? You can use that same account here.</p>
         </form>
         <div id="sync-connected" hidden><p id="sync-account" class="helper"></p><div class="sync-actions"><button id="sync-now" class="button dark">Sync now</button><button id="sync-sign-out" class="text-button">Sign out on this device</button></div></div>
         <form id="sync-recovery" hidden><label class="field-label" for="sync-new-password">Choose a new password</label><input id="sync-new-password" type="password" minlength="10" autocomplete="new-password" required><button class="button dark" type="submit">Save new password</button></form>
-        <div id="sync-conflict" class="sync-conflict" hidden><h3>Which board should this account keep?</h3><p id="sync-conflict-message"></p><p class="helper">The other version will be saved on this device as a backup. This choice applies to your signed-in devices.</p><div class="sync-actions"><button id="sync-use-local" class="button dark">Use this device’s board</button><button id="sync-use-cloud" class="button light">Use account board</button></div></div>
+        <div id="sync-conflict" class="sync-conflict" hidden><h3>Which board should this account keep?</h3><p id="sync-conflict-message"></p><div id="sync-differences"></div><p class="helper">The other version will be saved on this device as a backup. This choice applies to your signed-in devices.</p><div class="sync-actions"><button id="sync-use-local" class="button dark">Use this device’s board</button><button id="sync-use-cloud" class="button light">Use account board</button></div></div>
         <p id="sync-error" class="form-error" role="alert" hidden></p>
-        <button id="sync-restore" class="text-button" hidden>Restore the previous board saved on this device</button>
-      </section>
+        <div id="history-controls" hidden>
+          <label for="backup-history" class="field-label">Backups on this device</label>
+          <select id="backup-history"></select>
+          <button id="sync-restore" class="button light">Restore backup</button>
+        </div>
+      </dialog>
+      <dialog id="sound-menu" aria-labelledby="sound-title">
+        <div class="dialog-heading"><h2 id="sound-title"></h2><button id="close-sound" class="icon-button" aria-label="Close sound actions">×</button></div>
+        <button id="sound-edit" class="button dark">Edit</button>
+        <button id="sound-delete" class="button light">Delete sound</button>
+      </dialog>
+
       <div class="parent-footer"><p><span class="privacy-dot"></span> Private to your family. Ready for little hands.</p><p><span id="offline-status" role="status">Preparing offline play…</span> · <button id="check-update" type="button" class="text-button inline-link">Check for updates</button></p></div>
       <p class="parent-tip">Little tip: hold the gear for 3 seconds to come back here.</p>
     </div>

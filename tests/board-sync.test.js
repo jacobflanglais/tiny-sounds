@@ -1,0 +1,33 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { merge, differences, validateProfile } = require('../board-sync');
+
+const sound = id => ({id, name:id, active:true, kind:'custom'});
+const base = ['Dog','Cat','Duck'].map(sound);
+
+test('independent changes survive reordering and JSON key reordering', () => {
+  const local = [base[1],{...base[0], active:false}, base[2]];
+  const remote = [base[0],base[1],{...base[2], name:'Mallard'}];
+  assert.deepEqual(merge(base,local,remote),[base[1],local[1],remote[2]]);
+  assert.deepEqual(differences([base[0]],[{kind:'custom',active:true,name:'Dog',id:'Dog'}]),[]);
+});
+
+test('combine additions, honor deletions and reject delete versus edit', () => {
+  assert.deepEqual(merge(base,base.slice(1),[...base,sound('Cow')]),[...base.slice(1),sound('Cow')]);
+  assert.equal(merge(base,base.slice(1),[{...base[0],active:false},...base.slice(1)]),null);
+  assert.equal(merge(null,base,base),null);
+});
+
+test('require a choice for incompatible order, settings or capacity', () => {
+  assert.equal(merge(base,[base[1],base[0],base[2]],[...base].reverse()),null);
+  const edited = value => [{...base[0],settings:{value}},...base.slice(1)];
+  assert.equal(merge(base,edited(1),edited(2)),null);
+  const full = Array.from({length:11},(_,i)=>sound(String(i)));
+  assert.equal(merge(full,[...full,sound('A')],[...full,sound('B')]),null);
+});
+
+test('bad backups cannot introduce duplicate preset tiles or empty extra clips', () => {
+  const profile = {prefs:{},customPresets:[],itemExtras:{}};
+  assert.throws(()=>validateProfile({...profile,customPresets:[{name:'a',ids:['a','a']}]}));
+  assert.throws(()=>validateProfile({...profile,itemExtras:{a:{extraClips:[{audio:new Blob()}]}}}));
+});

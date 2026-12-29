@@ -182,3 +182,43 @@ h2 #count{display:inline-block;white-space:nowrap}
 .source-pills button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:100px;min-height:40px;padding:8px 13px;font-size:13px;font-weight:600}
 .source-pills button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 #library-search{font-size:16px}
+
+/* Compact parent navigation */
+.parent-header{height:calc(66px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 0 0;gap:8px}
+.parent-header .wordmark{margin-right:auto}
+.parent-header .button,#open-account{font-size:13px;padding:0 14px;min-height:40px;gap:6px}
+#open-account{background:#e3e9da;border-radius:30px;display:flex;align-items:center;font-weight:600}
+#sync-badge.attention{color:#923919}
+.settings-controls{top:calc(66px + env(safe-area-inset-top));margin-bottom:12px}
+.settings-controls .collection-heading{align-items:center;margin-bottom:10px}
+.settings-tabs button{flex:1;min-height:44px;font-size:14px}
+#parents{scroll-padding-top:215px}
+#parents button,#parents input,#parents select{scroll-margin-top:6px}
+#account,#sound-menu{overflow-wrap:anywhere}
+#account .dialog-heading,#sound-menu .dialog-heading{margin-bottom:12px}
+#account .sync-actions .button{white-space:normal}
+#backup-history{width:100%;padding:12px;margin:10px 0;font:inherit;border-radius:12px;background:var(--paper);color:var(--ink)}
+#history-controls{border-top:1px solid var(--line);margin-top:20px}
+#sync-differences{white-space:pre-line;font-size:14px;line-height:1.65;max-height:30vh;overflow:auto}
+#sound-menu .button{width:100%;margin-top:8px}
+#sound-delete{color:#963b26}
+#favorites{flex:none;width:44px;font-size:24px;background:#e8ecdc;border-radius:12px}
+#favorites[aria-pressed=true]{color:var(--paper);background:var(--ink)}
+.saved-actions{padding:0;margin-bottom:-5px}
+.saved-actions .icon-button{width:44px;height:42px;color:var(--ink);font-size:16px}
+.saved-actions .favorite{font-size:23px}
+.favorite[aria-pressed=true]{color:#ad5428}
+#media-warning{padding:12px;background:#f4e6ce;border-radius:12px}
+@media(max-width:600px){
+  .parent-screen{padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right))}
+  .parent-header .wordmark{font-size:16px}
+  .parent-header .button,#open-account{padding:0 10px;font-size:12px}
+  .collection-heading p{max-width:none}
+  .settings-controls .collection-heading h2{font-size:16px}
+  .settings-controls .button{min-height:40px;gap:4px}
+  .card-controls .icon-button{width:30px}
+  .library-tools select{max-width:105px}
+  .source-pills button{font-size:12px;padding:8px 10px}
+}
+@media(max-width:370px){.parent-header .wordmark{font-size:0}.parent-header .logo-mark{margin:0}}
+@media(max-height:480px){.parent-header{position:static}.settings-controls{top:0}.settings-controls .collection-heading p{display:none}#parents{scroll-padding-top:112px}}

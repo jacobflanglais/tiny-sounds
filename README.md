@@ -8,7 +8,7 @@ Tap a tile to play its sound with gentle bounce and wave-ring feedback. The four
 
 ## Choose and create buttons
 
-Hold the bottom-right gear for three seconds. Open **Sounds** to search **All** sounds or filter by **Built-in** or **My recordings**. The built-in collection contains 25 classic bundled sounds plus 10 bonus offline sounds (Vehicles, Music, Things, Nature, and Silly), all playable offline. Preview one, then choose **Add to play**. At 12 selected buttons, choose one to swap out; both remain saved.
+Hold the bottom-right gear for three seconds. Open **Sounds** to search **All** sounds or filter by **Built-in** or **My recordings**. The built-in collection contains 25 classic bundled sounds plus 10 bonus offline sounds (Vehicles, Music, Things, Nature, and Silly), all playable offline. Star any sound and tap the star beside search to see only favorites. Open the three-dot menu to edit or delete saved sounds. Preview one, then choose **Add to play**. At 12 selected buttons, choose one to swap out; both remain saved.
 
 Recordings and saved bonus sounds share 25 spaces. Choose **Add a sound**, enter a name, pick a tile color and emoji or take/choose a photo (with drag-to-pan and zoom framing), then record and save up to 15 seconds of audio. Inside the editor you can also trim the start/end with a live waveform preview, adjust per-tile volume, record up to 2 extra clips for variety (tapping cycles through them), and record an optional spoken label. Personalizing a library sound’s color, emoji, trim, volume, extra clips, or spoken label updates it in place; changing its name, photo, or main audio creates a custom copy.
 
@@ -42,4 +42,4 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 
 ## Device sync
 
-Hold the gear and sign in in the sync section. Use the same account on each device. Offline edits sync on reconnection. If two boards conflict, choose one and keep the alternate as a local backup. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
+Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.

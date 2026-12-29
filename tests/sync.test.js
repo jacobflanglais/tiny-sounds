@@ -11,7 +11,7 @@ function missingFile() {
 }
 
 // Drive the public sync controls without contacting a real account.
-async function conflict(item, recovered) {
+async function conflict(item, recovered, profile = {}, remote = { items: [], revision: 1 }) {
   const elements = {}, result = { uploads: [] };
   const element = id => elements[id] ??= {};
   const bucket = {
@@ -26,13 +26,13 @@ async function conflict(item, recovered) {
     },
     from: () => ({
       select() { return this; }, eq() { return this; },
-      maybeSingle: async () => ({ data: { items: [], revision: 1 } })
+      maybeSingle: async () => ({ data: { ...remote } })
     }),
     storage: { from: () => bucket },
     rpc: async (_, args) => { result.saved = args.p_items; return { data: { revision: 2 } }; }
   };
   const context = {
-    Blob, crypto: webcrypto, navigator: { onLine: true },
+    BoardSync: require('../board-sync.js'), Blob, crypto: webcrypto, navigator: { onLine: true },
     document: { getElementById: element, addEventListener() {} },
     MutationObserver: class { observe() {} }, addEventListener() {},
     setTimeout() {}, clearTimeout() {}, TINY_SOUNDS_CLOUD: {},
@@ -42,7 +42,7 @@ async function conflict(item, recovered) {
   context.window = context;
   vm.runInNewContext(readFileSync(require.resolve('../sync.js'), 'utf8'), context);
   await context.TinySoundsSync.start({
-    snapshot: () => ({ items: [item], revision: 1, meta: { dirty: true } }),
+    snapshot: () => ({ ...profile, items: [item], revision: 1, meta: { dirty: true } }),
     hasBackup: () => false, checkCurrent() {}, busy: () => false,
     backup() {}, markUploaded() {}, recoverAudio: () => recovered,
     replace(items, meta, revision, backup) { result.backup = backup; }
@@ -81,3 +81,28 @@ for (const field of ['audio', 'photo']) {
     assert.equal(result.saved, undefined);
   });
 }
+
+test('a changed account revision invalidates a previous board choice', async () => {
+  const remote = {items:[],revision:3};
+  const choose = await conflict({audio:new Blob(['audio'])}, null, {}, remote);
+  remote.revision++;
+  const result = await choose('local');
+  assert.equal(result.saved,undefined);
+  assert.equal(result.uploads.length,0);
+});
+
+test('extra clips and labels upload separately, preferences and presets stay in the manifest', async () => {
+  const clip = text => new Blob([text],{type:'audio/webm'});
+  const choose = await conflict({id:'dog',audio:clip('bark')},null,{
+    prefs:{favorites:['dog']},customPresets:[{name:'Pet',ids:['dog']}],
+    itemExtras:{dog:{extraClips:[{id:'two',audio:clip('woof')}],spokenLabel:clip('dog'),photoFrame:{zoom:2}}}
+  });
+  const result = await choose('local');
+  assert.equal(result.uploads.length,3);
+  const {settings,extras} = result.saved[0];
+  assert.equal(settings.prefs.favorites[0],'dog');
+  assert.equal(settings.customPresets[0].name,'Pet');
+  assert.equal(extras.photoFrame.zoom,2);
+  assert.match(extras.extraClips[0].audio.path,/^user\//);
+  assert.match(extras.spokenLabel.path,/^user\//);
+});
