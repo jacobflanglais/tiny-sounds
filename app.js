@@ -421,6 +421,11 @@ function speakDeviceLabel(text) {
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
+      if (window.localEdition) {
+        const voice = speechSynthesis.getVoices().find(v=>v.localService && v.lang.startsWith('en'));
+        if (!voice) return resolve();
+        u.voice = voice;
+      }
       u.rate = prefs.calmMode ? 0.85 : 0.96;
       u.pitch = 1.05;
       u.volume = targetOutputGain();
@@ -1508,6 +1513,11 @@ $('#export-board').onclick = async () => {
     }
     const payload = { format: 'tiny-sounds-backup', version: 2, exportedAt: new Date().toISOString(), items, prefs, itemExtras: serializedExtras, customPresets };
     const file = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    if (window.exportNativeBackup) {
+      await window.exportNativeBackup(file);
+      $('#backup-status').textContent='Backup ready. Keep the saved file private.';
+      return;
+    }
     const url = URL.createObjectURL(file);
     const a = document.createElement('a'); a.href = url; a.download = `tiny-sounds-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.append(a); a.click(); a.remove();
@@ -1566,6 +1576,54 @@ $('#import-file').onchange = async (event) => {
 /* Gear hold & navigation */
 let holdTimer, holdOrigin = null, holdPointer = null;
 function cancelHold() { clearTimeout(holdTimer); holdTimer = null; holdOrigin = null; holdPointer = null; $('#gear').classList.remove('holding'); }
+const gateSetting = $('#pref-gate');
+let answer;
+function enterParentMode() {
+  $('#parents').hidden=false; $('#gear').hidden=true; $('#play').inert=true; $('#back').focus();
+}
+function askAdult() {
+  const a=12+Math.floor(Math.random()*38), b=12+Math.floor(Math.random()*38);
+  answer=String(a+b);
+  $('#gate-question').textContent='What is '+a+' plus '+b+'?';
+  $('#answer').value='';
+  if(!$('#gate').open) $('#gate').showModal();
+  $('#answer').focus();
+}
+$('#gate-form').onsubmit=e=>{
+  e.preventDefault();
+  if($('#answer').value.trim()!==answer){ $('#gate-error').textContent='Try this question instead.';askAdult();return; }
+  $('#gate').close();enterParentMode();
+};
+$('#cancel-gate').onclick=()=>$('#gate').close();
+gateSetting.onchange=async()=>{
+  try{await storedValue('gate',gateSetting.checked);}
+  catch(err){gateSetting.checked=!gateSetting.checked;notify(storageMessage(err));}
+};
+$('#open-privacy').onclick=async()=>{
+  $('#privacy').showModal();
+  try {
+    const response=await fetch('./SOUND-CREDITS.md');
+    if(!response.ok) throw Error();
+    $('#credits').textContent=await response.text();
+  } catch { $('#credits').textContent='Credits unavailable. Reopen this panel to retry.'; }
+};
+$('#close-privacy').onclick=()=>$('#privacy').close();
+$('#erase-device').onclick=async()=>{
+  const status=$('#erase-status');
+  if (!$('#sync-connected').hidden || !$('#sync-recovery').hidden) {
+    status.textContent='Sign out in Account before erasing this device.';return;
+  }
+  if(!storageOK || busyBoard || pendingWrites){ status.textContent='Storage is busy or unavailable.';return; }
+  if(!confirm('Erase all local boards, recordings, settings and backups for every player? This cannot be undone. Account copies and exported files will remain.'))return;
+  try {
+    const tx=db.transaction('state','readwrite'), store=tx.objectStore('state');
+    store.clear();
+    // Invalidate open windows so an old edit cannot write the erased board back.
+    store.put(boardRevision+1,'revision');
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
+    location.reload();
+  }catch(err){status.textContent=storageMessage(err);}
+};
 function beginHold(event) {
   if (!initialized || holdTimer) return;
   if (event.type === 'pointerdown') {
@@ -1574,9 +1632,11 @@ function beginHold(event) {
     try { $('#gear').setPointerCapture(event.pointerId); } catch {}
   }
   $('#gear').classList.add('holding'); holdTimer = setTimeout(() => {
-    cancelHold(); stopSound(); $('#flash').hidden = true; $('#parents').hidden = false; $('#gear').hidden = true; $('#play').inert = true; $('#back').focus();
+    cancelHold(); stopSound(); $('#flash').hidden = true;
     if (findMode) stopFindGame();
     if (storyMode) stopStoryMode();
+    if (window.localEdition || gateSetting.checked) { $('#gate-error').textContent=''; askAdult(); }
+    else enterParentMode();
   }, 3000);
 }
 $('#gear').addEventListener('pointerdown', beginHold);
@@ -2086,6 +2146,8 @@ async function checkMedia(items) {
     db = await openDatabase(); storageOK = true; const saved = await readBoard();
     const [keepAwake, vibrate] = await Promise.all([awake.id,haptic.id].map(key=>storedValue(key)));
     await loadInsights();
+    gateSetting.checked=!!window.localEdition || Boolean(await storedValue('gate'));
+    gateSetting.disabled=!!window.localEdition;
     awake.checked = Boolean(keepAwake); haptic.checked = Boolean(vibrate);
     if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
       board = upgradeDemoSounds(saved);

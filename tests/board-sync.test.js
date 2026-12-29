@@ -31,3 +31,18 @@ test('bad backups cannot introduce duplicate preset tiles or empty extra clips',
   assert.throws(()=>validateProfile({...profile,customPresets:[{name:'a',ids:['a','a']}]}));
   assert.throws(()=>validateProfile({...profile,itemExtras:{a:{extraClips:[{audio:new Blob()}]}}}));
 });
+
+test('switching players on one device cannot merge another player’s tiles',()=>{
+  const other = [{...base[0],settings:{prefs:{playerId:'other'}}}, ...base.slice(1)];
+  assert.equal(merge(base, other, base.slice().reverse()), null);
+  const toddler = [{...base[0],settings:{prefs:{toddler:true}}}, ...base.slice(1)];
+  const more = (...names) => [...toddler,...names.map(sound)];
+  assert.equal(merge(toddler, more('a','b'), more('c','d')), null);
+});
+
+test('reject invalid player data before importing a profile',()=>{
+  const check = prefs => validateProfile({prefs,customPresets:[],itemExtras:{}});
+  check({players:[],playerId:'home'});
+  assert.throws(()=>check({players:[],playerName:42}),/Invalid settings/);
+  assert.throws(()=>check({players:[{settings:{playerId:'home'}}]}),/Invalid settings/);
+});

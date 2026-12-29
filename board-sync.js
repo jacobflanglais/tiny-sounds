@@ -33,6 +33,9 @@ const BoardSync = (() => {
   // Merge independent edits only when both boards descend from the same confirmed revision.
   function merge(base, local, remote) {
     if (!base?.length || !remote.length || !local.length) return null;
+    // Tile order belongs to the selected player. Never mix two players' edits.
+    const player = board => board[0].settings?.prefs?.playerId || 'home';
+    if (player(local)!==player(remote)) return null;
     const [original, here, there] = [base,local,remote].map(byId);
     const conflict = Symbol();
     function pick(old,a,b) {
@@ -61,7 +64,7 @@ const BoardSync = (() => {
     const result = order.map(id=>merged.get(id));
     if (settings) result[0].settings = settings;
     if (result.length > 50 || result.filter(i=>i.kind==='custom').length > 25 ||
-        result.filter(i=>i.active!==false).length > 12) return null;
+        result.filter(i=>i.active!==false).length > (settings?.prefs?.toddler ? 6 : 12)) return null;
     return result;
   }
   function validateProfile({prefs,customPresets,itemExtras}) {
@@ -69,7 +72,7 @@ const BoardSync = (() => {
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs) ||
         !Array.isArray(customPresets) || customPresets.some(p=>typeof p?.name!=='string' || !Array.isArray(p.ids) ||
         new Set(p.ids).size!==p.ids.length || p.ids.some(id=>typeof id!=='string'))) invalid();
-    if (prefs.players !== undefined && !Players.valid(prefs)) invalid();
+    if (prefs.players !== undefined && !(typeof Players==='undefined' ? require('./profiles.js') : Players).valid(prefs)) invalid();
     if (prefs.favorites !== undefined && (!Array.isArray(prefs.favorites) || prefs.favorites.some(key=>typeof key!=='string'))) invalid();
     if (prefs.maxVolume !== undefined && !(Number.isFinite(prefs.maxVolume) && prefs.maxVolume>=0.15 && prefs.maxVolume<=0.85)) invalid();
     for (const ex of Object.values(itemExtras)) {

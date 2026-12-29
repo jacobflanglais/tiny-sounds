@@ -1,0 +1,18 @@
+{
+  "name": "tiny-sounds-ios",
+  "private": true,
+  "version": "27.0.0",
+  "scripts": {
+    "sync": "node build.mjs && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/cli": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/filesystem": "8.1.7",
+    "@capacitor/ios": "8.7.2",
+    "@capacitor/share": "8.0.4"
+  },
+  "devDependencies": {
+    "sharp": "0.35.6"
+  }
+}

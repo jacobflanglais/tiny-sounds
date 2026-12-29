@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v26">
+  <meta name="app-version" content="v27">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -51,6 +51,15 @@
   <p id="notice" class="notice" role="status" hidden></p>
   <section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
 
+  <dialog id="gate" aria-labelledby="gate-title">
+    <form id="gate-form">
+      <div class="dialog-heading"><h2 id="gate-title">For grown-ups</h2><button type="button" class="icon-button" id="cancel-gate" aria-label="Return to play">×</button></div>
+      <label id="gate-question" for="answer"></label>
+      <input id="answer" inputmode="numeric" autocomplete="off" maxlength="3" required>
+      <p id="gate-error" role="alert"></p>
+      <button class="button dark">Open parent controls</button>
+    </form>
+  </dialog>
   <section id="parents" class="parent-screen" aria-label="Parent controls" hidden>
     <div class="parent-wrap">
       <header class="parent-header"><a class="wordmark" tabindex="-1" aria-label="Tiny Sounds"><svg class="logo-mark" viewBox="0 0 71 71" width="26" height="26" aria-hidden="true">
@@ -138,6 +147,7 @@
             <button id="toggle-story" type="button" class="button dark">Start story</button>
           </div>
           <div class="toggle-grid">
+            <label class="setting-toggle" id="gate-option"><input id="pref-gate" type="checkbox"><span><strong>Grown-up check</strong><small>Ask a question after the gear hold on this device.</small></span></label>
             <label class="setting-toggle" id="wake-option" hidden><input id="pref-awake" type="checkbox"><span><strong>Keep screen awake</strong><small id="wake-status">While playing on this device. Uses more battery.</small></span></label>
             <label class="setting-toggle" id="haptic-option" hidden><input id="pref-haptic" type="checkbox"><span><strong>Gentle vibration</strong><small>A light pulse when tapping a sound.</small></span></label>
             <label class="setting-toggle"><input id="pref-tap-feedback" type="checkbox"><span><strong>Playful bounce & wave rings</strong><small>Gentle tile pop and expanding ring when tapped.</small></span></label>
@@ -257,7 +267,17 @@
         <button id="sound-delete" class="button light">Delete sound</button>
       </dialog>
 
-      <div class="parent-footer"><p><span class="privacy-dot"></span> Private to your family. Ready for little hands.</p><p><span id="offline-status" role="status">Preparing offline play…</span> · <button id="check-update" type="button" class="text-button inline-link">Check for updates</button></p></div>
+      <dialog id="privacy" aria-labelledby="privacy-title">
+        <div class="dialog-heading"><h2 id="privacy-title">Privacy &amp; data</h2><button id="close-privacy" class="icon-button" aria-label="Close privacy">×</button></div>
+        <p>Use nicknames. Only add photos and recordings you have permission to use. Your sounds, player settings and recent backups stay on this device. Insights stay local and can be cleared from Play.</p>
+        <p class="web-only">Signing in sends boards, photos, recordings, presets and player settings to private account storage. Signing out keeps local copies. Family links are optional. Anyone with the link can listen to a shared snapshot or contribute one recording. Revoke links in Family sharing.</p>
+        <p>Microphone and camera access are requested when you use them. Backup files contain your recordings and photos. Keep them private. No ads or third-party tracking.</p>
+        <p>Uninstalling or clearing app data may erase local content. Export a backup first.</p>
+        <details><summary>Sound credits</summary><pre id="credits"></pre></details>
+        <button class="button light" id="erase-device">Erase local boards and history</button>
+        <p id="erase-status" role="status"></p>
+      </dialog>
+      <div class="parent-footer"><p><button class="text-button" id="open-privacy">Privacy &amp; data</button></p><p><span id="offline-status" role="status">Preparing offline play…</span> · <button id="check-update" type="button" class="text-button inline-link">Check for updates</button></p></div>
 
     </div>
   </section>

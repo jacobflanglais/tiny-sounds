@@ -16,13 +16,15 @@ const Players = (() => {
   }
   function valid(prefs) {
     if (!prefs || typeof prefs!=='object') return false;
+    if (prefs.playerId!==undefined && (typeof prefs.playerId!=='string'||!prefs.playerId)) return false;
+    if (prefs.playerName!==undefined && typeof prefs.playerName!=='string') return false;
     const players=prefs.players??[];
     if (!Array.isArray(players)||players.length>7) return false;
     const ids=new Set([prefs.playerId || 'home']);
     for (const player of players) {
       const s=player?.settings;
       if (!s || s.players || typeof s.playerId!=='string' || !s.playerId || ids.has(s.playerId) ||
-          typeof s.playerName!=='string' || !Array.isArray(s.favorites) || !Array.isArray(player.ids) ||
+          typeof s.playerName!=='string' || !Array.isArray(s.favorites) || s.favorites.some(id=>typeof id!=='string') || !Array.isArray(player.ids) ||
           player.ids.length>12 || player.ids.some(id=>typeof id!=='string') ||
           !Number.isFinite(s.maxVolume) || s.maxVolume<.15 || s.maxVolume>.85) return false;
       ids.add(s.playerId);

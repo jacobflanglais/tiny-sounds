@@ -1,0 +1,6 @@
+{
+  "appId": "com.jacobflanglais.tinysounds",
+  "appName": "Tiny Sounds",
+  "webDir": "www",
+  "ios": { "contentInset": "never", "allowsLinkPreview": false }
+}

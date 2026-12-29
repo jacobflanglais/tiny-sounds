@@ -54,3 +54,28 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 ## Device sync
 
 Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
+
+## Releases v22–v27
+
+- **v22** improves interrupted playback, startup, hidden-tab activity and recovery when a cloud board disappears.
+- **v23** adds system, light and dark appearance options and revised navigation.
+- **v24** supports up to eight players with separate tile selections and settings. Toddler mode limits play to six buttons. Editing or deleting a sound affects the shared library for all players.
+- **v25** adds adaptive difficulty and per-player insights stored on this device. Results are play history, not a developmental assessment.
+- **v26** adds Account → Family sharing to the web app. Share a snapshot of active names, emoji and main sounds or request one voice recording. Anyone with a link can use it. Links expire after seven days, with up to four active at once. Review and save contributions before expiration. Revoke links to close access. Changes after sharing require a new snapshot. Apply the family migration in supabase/migrations before enabling this on another backend.
+- **v27** adds privacy controls, local erasure and a grown-up check. The check is optional on the web and required in the [local iOS edition](native/APP-STORE.md).
+
+### Release verification
+
+Use a full Git checkout with Node 22+, Python 3.12, Playwright and Chromium. Run from the repository root.
+
+```sh
+node --test
+npm --prefix native ci
+npm --prefix native run sync
+python tests/browser_smoke.py
+git diff --check
+```
+
+The smoke test installs v21 from Git on localhost, checks for a new release, applies it, verifies saved preferences and offline audio data, then exercises the packaged parental challenge and credits. For native releases also check the marketing version, package version and build number. Run the physical device checklist separately.
+
+Publish reviewed commits to main and verify the Pages deployment for that commit. Compare the production index version and worker version. On an installed copy check the version in Parent Mode, play a saved tile, then reopen offline. For rollback publish the previous assets under a fresh cache version.
