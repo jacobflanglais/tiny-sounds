@@ -1465,18 +1465,81 @@ function drawWaveform() {
     ctx.fillRect(bx, (h - bh) / 2, Math.max(2, w / bars - 1.5), bh);
   }
 }
-async function loadEditorWaveform() {
-  if (!draft?.audio) { $('#audio-tools').hidden = true; currentWaveformBuffer = null; return; }
-  $('#audio-tools').hidden = false;
-  const s = draftExtras?.trimStart || 0, e = typeof draftExtras?.trimEnd === 'number' ? draftExtras.trimEnd : 1, v = typeof draftExtras?.volume === 'number' ? draftExtras.volume : 1;
-  $('#trim-start').value = s; $('#trim-end').value = e; $('#clip-volume').value = v;
-  $('#clip-volume-val').textContent = `${Math.round(v * 100)}%`;
-  try {
-    currentWaveformBuffer = await decodeSound(draft, 'preview-wave');
-    buffers.delete('preview-wave');
-    drawWaveform();
-  } catch { currentWaveformBuffer = null; }
+let takes = [], takeIndex = -1, takeNumber = 0;
+function takeSettings() {
+  const {trimStart,trimEnd,volume,bonusKey} = draftExtras;
+  return {trimStart,trimEnd,volume,bonusKey};
 }
+function showWaveform() {
+  $('#audio-tools').hidden = !currentWaveformBuffer;
+  $('#preview').hidden = !draft?.audio;
+  $('#trim-start').value = draftExtras.trimStart;
+  $('#trim-end').value = draftExtras.trimEnd;
+  $('#clip-volume').value = draftExtras.volume;
+  $('#clip-volume-val').textContent = Math.round(draftExtras.volume*100)+'%';
+  drawWaveform();
+}
+async function selectTake(index) {
+  if (recordingPending || !takes[index]) return;
+  stopSound();
+  if (takes[takeIndex]) takes[takeIndex].settings = takeSettings();
+  takeIndex = index;
+  const take = takes[index];
+  Object.assign(draft, {audio:take.audio,demo:take.demo});
+  Object.assign(draftExtras,take.settings);
+  buffers.delete('preview');
+  currentWaveformBuffer = take.buffer;
+  $('#take-picker').hidden = takes.length<2;
+  $('#takes').replaceChildren(...takes.map((t,i)=>new Option(t.name,i)));
+  $('#takes').value=String(index);
+  showWaveform();
+  if (!take.buffer) {
+    try {
+      take.buffer = await decodeBlob(take.audio);
+      if (takes[takeIndex] !== take) return;
+      currentWaveformBuffer=take.buffer;
+      showWaveform();
+    } catch { if (takes[takeIndex]===take) editorError('Could not read this take. Choose another or record again.'); }
+  }
+}
+function addTake(audio,buffer) {
+  takes.push({name:'Take '+(++takeNumber),audio,buffer:attenuateBuffer(buffer),demo:false,
+    settings:{...ClipTools.analyze(buffer),bonusKey:null}});
+  if (takes.length>5) {
+    const remove = takes[0].original ? 1 : 0;
+    takes.splice(remove,1);
+    takeIndex = takeIndex===remove ? -1 : takeIndex-1;
+  }
+  recordingPending=false;
+  selectTake(takes.length-1);
+  $('#record-help').textContent = 'Preview and adjust the selected take. Only this take is saved. Up to five choices stay here while editing.';
+}
+$('#takes').onchange = e => selectTake(Number(e.target.value));
+$('#auto-trim').onclick = () => {
+  if (!currentWaveformBuffer) return;
+  Object.assign(draftExtras,ClipTools.analyze(currentWaveformBuffer));
+  showWaveform();
+};
+$('#reset-trim').onclick = () => {
+  Object.assign(draftExtras,{trimStart:0,trimEnd:1,volume:1});
+  showWaveform();
+};
+$('#import-clip').onclick = () => { if (!recordingPending) $('#clip-file').click(); };
+$('#clip-file').onchange = async e => {
+  const file=e.target.files[0], session=editorSession;
+  e.target.value='';
+  if (!file || recordingPending || !draft) return;
+  stopSound(); editorError(); recordingPending=true;
+  $('#save').disabled=$('#takes').disabled=$('#import-clip').disabled=true;
+  $('#import-clip').textContent='Reading audio…';
+  try {
+    const {audio,buffer}=await ClipTools.extract(file,Number($('#import-start').value));
+    if (session===editorSession) addTake(audio,buffer);
+  } catch(err) { if (session===editorSession) editorError(err.message); }
+  finally {
+    if (session===editorSession) { recordingPending=false; resetRecordButtons(); $('#save').disabled=photoPending; }
+  }
+};
 $('#trim-start').oninput = () => {
   let s = Number($('#trim-start').value), e = Number($('#trim-end').value);
   if (s >= e - 0.08) { s = Math.max(0, e - 0.08); $('#trim-start').value = s; }
@@ -1533,12 +1596,18 @@ function openEditor(item) {
   $('#record-help').textContent = 'A woof, a hello, a little giggle. Make it yours.'; $('#save').disabled = false;
   $('#editor-active').checked = draft.active !== false; $('#editor-active').disabled = activeItems().length >= MAX_BUTTONS && draft.active === false;
   $('#editor-play-help').textContent = $('#editor-active').disabled ? 'The play screen is full. Save it here, then choose a sound to swap out.' : TinyLibrary.isLibrary(draft) ? 'Color, trim, extra clips & spoken label save right on this library sound. Changing name/photo/main sound saves a custom copy.' : 'Saved sounds can be swapped onto play whenever you like.';
-  editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI(); loadEditorWaveform();
+  editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI();
+  takes=[]; takeIndex=-1; takeNumber=0; currentWaveformBuffer=null;
+  $('#import-start').value=0; $('#take-picker').hidden=true; $('#audio-tools').hidden=true;
+  if (draft.audio) {
+    takes.push({name:'Original',original:true,audio:draft.audio,demo:draft.demo,settings:takeSettings()});
+    selectTake(0);
+  }
   $('#editor').showModal();
 }
 function closeEditor() {
   if (saving) return;
-  editorSession++; cleanupRecording(); draft = null; draftExtras = null; currentWaveformBuffer = null; buffers.delete('preview'); if (photoURL) URL.revokeObjectURL(photoURL); photoURL = null;
+  editorSession++; cleanupRecording(); takes=[]; draft = null; draftExtras = null; currentWaveformBuffer = null; buffers.delete('preview'); if (photoURL) URL.revokeObjectURL(photoURL); photoURL = null;
   photoPending = false; $('#editor').close(); stopSound();
 }
 document.querySelectorAll('.close-editor').forEach(el => el.onclick = closeEditor);
@@ -1556,7 +1625,20 @@ async function choosePhoto(event) {
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f6f2e9'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85)); if (!blob) throw new Error('This photo could not be processed. Try another photo.');
     if (session !== editorSession) return;
-    draft.photo = blob; draftExtras.photoFrame = { zoom: 1, x: 0, y: 0 }; updatePhotoPreview();
+    let frame = {zoom:1,x:0,y:0};
+    if (window.FaceDetector) {
+      try {
+        const faces = await new FaceDetector({fastMode:true}).detect(canvas);
+        if (faces.length === 1) {
+          const box=faces[0].boundingBox;
+          const zoom=Math.min(2,Math.max(1,canvas.height/(box.height*2.5)));
+          const center=(v,size)=>Math.max(-1,Math.min(1,(.5-v/size)*zoom/.35));
+          frame={zoom,x:center(box.x+box.width/2,canvas.width),y:center(box.y+box.height/2,canvas.height)};
+        }
+      } catch { /* Manual framing remains available. */ }
+    }
+    if (session !== editorSession) return;
+    draft.photo = blob; draftExtras.photoFrame = frame; updatePhotoPreview();
   } catch (error) { if (session === editorSession) editorError(error.message === 'The source image cannot be decoded.' ? 'Could not open this photo. Try a JPEG or PNG.' : error.message); }
   finally { if (imageURL) URL.revokeObjectURL(imageURL); if (session === editorSession) { photoPending = false; $('#save').disabled = false; } }
 }
@@ -1564,6 +1646,8 @@ $('#photo-file').onchange = choosePhoto; $('#camera-file').onchange = choosePhot
 
 function releaseMicrophone() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
 function resetRecordButtons() {
+  $('#import-clip').disabled=$('#takes').disabled=false;
+  $('#import-clip').textContent='Import audio or video';
   $('#record').disabled = false; $('#record').classList.remove('recording'); $('#record-label').textContent = 'Record sound';
   $('#record-extra').disabled = (draftExtras?.extraClips || []).length >= MAX_EXTRA_CLIPS;
   $('#record-extra').classList.remove('recording-active');
@@ -1585,7 +1669,7 @@ async function beginRecording(target) {
   const session = editorSession; recordingPending = true; recorderTarget = target; $('#save').disabled = true; editorError(); stopSound();
   const maxSecs = target === 'label' ? 5 : 15;
   const activeBtn = target === 'main' ? $('#record') : target === 'extra' ? $('#record-extra') : $('#record-label-clip');
-  activeBtn.disabled = true;
+  activeBtn.disabled = true; $('#takes').disabled=$('#import-clip').disabled=true;
   try {
     const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     if (session !== editorSession) { captured.getTracks().forEach(t => t.stop()); return; }
@@ -1604,10 +1688,7 @@ async function beginRecording(target) {
         const buf = await decodeBlob(blob);
         if (session !== editorSession) return;
         if (doneTarget === 'main') {
-          draft.audio = blob; draftExtras.bonusKey = null; draft.demo = false; draftExtras.trimStart = 0; draftExtras.trimEnd = 1;
-          currentWaveformBuffer = buf; $('#preview').hidden = false; $('#audio-tools').hidden = false;
-          $('#trim-start').value = 0; $('#trim-end').value = 1; drawWaveform();
-          $('#record-help').textContent = 'Sounds good? Trim, preview, or record again.';
+          addTake(blob,buf);
         } else if (doneTarget === 'extra') {
           draftExtras.extraClips.push({ id: crypto.randomUUID(), audio: blob });
           renderExtraClipsUI();

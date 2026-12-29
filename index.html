@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v19">
+  <meta name="app-version" content="v20">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -20,6 +20,7 @@
   <script src="./sync-config.js" defer></script>
   <script src="./board-sync.js" defer></script>
   <script src="./sync.js" defer></script>
+  <script src="./clip-tools.js" defer></script>
   <script src="./updates.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -231,7 +232,18 @@
       <div class="step-label"><span>2</span><h3>A sound they know</h3></div>
       <div class="record-area"><button type="button" id="record" class="button record-button"><span class="record-dot" aria-hidden="true"></span><span id="record-label">Record sound</span></button><span id="record-time">Up to 15 seconds</span><button type="button" id="preview" aria-label="Preview sound" class="text-button" hidden>▷ Preview sound</button></div>
       <p id="record-help" class="helper">A woof, a hello, a little giggle. Make it yours.</p>
+      <div class="take-tools">
+        <button id="import-clip" type="button" class="button light small-btn">Import audio or video</button>
+        <input id="clip-file" type="file" accept="audio/*,video/*" hidden>
+        <label class="mini-label">Start at (sec) <input type="number" id="import-start" min="0" step="0.1" value="0"></label>
+      </div>
+      <p class="helper">Use up to 15 seconds from a file under 25 MB. Only the selected audio is saved.</p>
+      <label id="take-picker" class="field-label" hidden>Choose a take <select id="takes"></select></label>
       <div id="audio-tools" class="audio-tools" hidden>
+        <div class="take-tools">
+          <button type="button" class="text-button" id="auto-trim">Trim silence &amp; balance volume</button>
+          <button type="button" class="text-button" id="reset-trim">Reset</button>
+        </div>
         <canvas id="waveform" width="420" height="54" aria-label="Sound waveform"></canvas>
         <div class="trim-grid">
           <label class="mini-label" for="trim-start">Trim start <span id="trim-start-val">0.0s</span><input id="trim-start" type="range" min="0" max="0.9" step="0.01" value="0"></label>
