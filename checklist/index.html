@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f4ed">
+<title>Tiny Sounds · iPhone checklist</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f7f4ed;--ink:#263e34;--muted:#596960;--line:#dedfd5;--mint:#e5eddb;--rust:#9b4531;--card:#fffefa;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+body{margin:0}button,select,input,textarea{color:inherit;font:inherit}button,select,summary{cursor:pointer;touch-action:manipulation}button,select,input,textarea{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 14px;min-height:44px;max-width:100%}button{font-size:14px;font-weight:650}button:hover,summary:hover{border-color:var(--ink)}button:active{transform:translateY(1px)}:focus-visible{outline:3px solid #388178;outline-offset:2px}button:disabled{opacity:.45;cursor:default}input,textarea,select{width:100%;min-width:0}textarea{resize:vertical;display:block}label{display:block;color:var(--muted);font-size:13px;font-weight:600}label :is(input,textarea,select){font-size:16px;margin-top:4px;font-weight:400;color:var(--ink)}
+h1,h2,p{margin:0}h1,h2{font:normal clamp(32px,4vw,43px)/1.12 Georgia,serif;letter-spacing:-.04em}h2{font-size:30px}small,.hint{font-size:14px;color:var(--muted)}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.15em;font-weight:750;color:var(--rust)}.row,header,.brand,.stats,footer,.choice,.flow{display:flex;align-items:center;gap:10px}.row,header,footer{justify-content:space-between}.flow{flex-wrap:wrap}.dark{border-color:var(--ink);background:var(--ink);color:white;border-radius:30px;padding-inline:20px}.frame{max-width:1120px;margin:auto;padding:0 30px 70px}header{padding:22px 0;border-bottom:1px solid var(--line)}.brand{font-size:23px;font-weight:850;letter-spacing:-1px}.brand b{color:#d77b52}.logo{display:grid;grid-template-columns:repeat(2,15px);gap:2px}.logo i{width:15px;height:15px;background:radial-gradient(circle,var(--paper) 17%,transparent 19%),var(--ink);border-radius:5px}.logo i:nth-child(2),.logo i:nth-child(3){background-color:#dc8159}
+.layout{display:grid;grid-template-columns:265px minmax(0,1fr);gap:48px;margin-top:28px}aside{position:sticky;top:16px;align-self:start;max-height:calc(100dvh - 32px);overflow:auto;padding:0 4px 10px}.progress{padding:18px;border-radius:22px;background:var(--ink);color:#fffefa}.progress strong{font-size:24px;letter-spacing:-.04em}.progress small{color:#e1eada;font-size:13px}.track{height:7px;background:#ffffff38;border-radius:99px;overflow:hidden;margin:10px 0 12px}#bar{height:100%;background:#dae8b6;transition:width .2s}.stats{font-size:12px;justify-content:space-between}.stats b{font-size:15px}.stats span{white-space:nowrap}.jump{width:100%;text-align:left;border:0;background:transparent;display:flex;align-items:center;gap:9px;padding:8px 10px;font-weight:550}.jump span:first-child{color:var(--muted);font:12px ui-monospace,monospace}.jump span:last-child{margin-left:auto;font-size:12px;color:var(--muted)}.jump.current{background:var(--mint);font-weight:750}nav{margin-top:12px}
+main{min-width:0}details{border:1px solid var(--line);border-radius:15px;padding:12px 16px;margin-bottom:24px;background:#ffffff65}summary{font-size:14px;font-weight:650}#save{font-size:12px;margin-top:8px;display:block;color:var(--muted)}#save.warn{color:var(--rust);font-weight:bold}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.full{grid-column:1/-1}h1{margin:8px 0}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 12px}.toolbar button{border-radius:28px;background:transparent}.toolbar button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}.toolbar button:last-child{margin-left:auto}.case{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin:10px 0;box-shadow:0 2px 2px #253c3004}.case[data-status=Pass]{border-color:#bbcfae}.case[data-status=Fail]{border-color:#dc967d}.case[data-status=Blocked]{border-color:#d3ac53}.caseTitle{font-size:16px;font-weight:600;margin:0;line-height:1.4;overflow-wrap:anywhere}.caseTitle span{color:var(--muted);font:12px ui-monospace,monospace;margin-right:8px}.choice{margin-top:13px;gap:6px}.choice button{padding:8px 12px;background:transparent}.choice button:last-child{margin-left:auto;border:0;color:var(--muted);text-decoration:underline;text-underline-offset:3px}.choice button[aria-pressed=true]{background:var(--mint);border-color:#abc99d}.choice .Fail[aria-pressed=true]{color:#852d22;background:#ffe5dc;border-color:#df9b83}.choice .Blocked[aria-pressed=true]{background:#fbebbd;border-color:#cfad56;color:#725011}.choice .Skip[aria-pressed=true]{background:#e9e7e1;border-color:#aaa69d}.edit{padding-top:12px;border-top:1px solid var(--line);margin-top:10px}.edit select{width:auto}.edit textarea{margin-top:8px}.edit .row{margin-bottom:6px}footer{margin-top:18px}dialog{color:var(--ink);background:var(--paper);padding:22px;border:0;border-radius:23px;width:min(640px,94vw);max-height:90dvh}dialog::backdrop{background:#12291fb0}dialog textarea{font:14px/1.5 ui-monospace,monospace;height:38dvh;margin:14px 0}dialog p{margin:10px 0}#menu{display:none}.nothing{padding:26px;border:1px dashed var(--line);border-radius:18px;text-align:center}#extra{margin:24px 0 0}#extra summary{color:var(--ink)}
+@media(max-width:780px){
+.frame{padding:0 14px 42px}header{padding:14px 0}.brand{font-size:20px}.layout{display:block;margin-top:12px}aside{position:static;padding:0;overflow:visible;max-height:none}.progress{padding:12px 16px;border-radius:16px}.progress strong{font-size:20px}.track{margin:6px 0}.stats{justify-content:flex-start;gap:16px}.stats b{font-size:13px}nav{display:none}#menu{display:block;position:sticky;top:0;background:var(--paper);padding:8px 0;z-index:2}#menu select{font-weight:650}details{margin-bottom:18px;padding:10px 12px}#save{margin:0 0 12px}.toolbar{gap:5px}.toolbar button,.choice button{padding:7px 9px;font-size:13px}.case{padding:14px}.choice{gap:5px}.choice button:last-child{padding-inline:3px}.dark{padding-inline:15px}.edit select{max-width:148px}h1{font-size:32px}.fields{gap:9px}
+}
+@media(max-width:370px){.choice button,.toolbar button{padding-inline:5px;font-size:12px}.case{padding:11px}.stats{gap:10px}.frame{padding-inline:10px}.choice{gap:3px}.brand{font-size:18px}.dark{padding-inline:12px}}
+</style>
+<div class="frame">
+<header><div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>tiny sounds<b>.</b></span></div><button class="dark" id="report">View report</button></header>
+<div class="layout">
+<aside>
+<div class="progress"><div class="row"><div><strong id="pct"></strong> <small>reviewed</small></div><small id="count"></small></div>
+<div class="track"><div id="bar"></div></div><div class="stats" id="stats"></div></div>
+<nav id="nav" aria-label="Test sections"></nav>
+</aside>
+<main>
+<div id="menu"><select id="jump" aria-label="Jump to section"></select></div>
+<details id="session"><summary>Test details &amp; overall feedback</summary>
+<div class="fields">
+<label>App version<input id="build" value="27.4"></label><label>Test date<input type="date" id="date"></label>
+<label>iPhone model<input id="device" placeholder="e.g. iPhone 15"></label><label>iOS version<input id="ios" placeholder="e.g. 18.5"></label>
+<label class="full">Overall notes<textarea id="general" rows="3" placeholder="What stood out? What should change first?"></textarea></label></div>
+<p class="hint">Results stay in this browser. Save a backup before switching devices or clearing browser data. Leave out names and private recordings.</p>
+<div class="flow" style="margin-top:10px"><button id="backup">Save backup</button><button id="restore">Load backup</button><input id="file" hidden type="file" accept=".json,application/json"></div>
+</details>
+<span id="save"></span>
+<div id="section"><div class="row eyebrow"><span id="step"></span><span id="sectionCount"></span></div>
+<h1 id="heading"></h1><p id="hint" class="hint"></p></div>
+<div class="toolbar" id="filters"><button data-view="all">All</button><button data-view="todo">Untested</button><button data-view="issues">All issues</button><button data-view="feedback">All notes</button></div>
+<div id="items"></div>
+<footer><button id="prev">← Previous</button><button class="dark" id="next">Next section →</button></footer>
+<details id="extra"><summary>+ Add another check or idea</summary><form id="custom"><label style="margin:12px 0">What else did you notice?<textarea id="extraText" rows="2" required maxlength="600"></textarea></label><button class="dark">Add to this section</button></form></details>
+</main></div></div>
+<dialog id="output" aria-labelledby="reporttitle"><div class="row"><h2 id="reporttitle">Test report</h2><button id="close" aria-label="Close report">✕</button></div>
+<p class="hint">Issues appear first, sorted by priority. Copy the report into chat or attach the text file. Nothing is sent automatically.</p>
+<label class="flow"><input style="width:20px;height:20px;min-height:20px" type="checkbox" id="includeAll"> Include the status of every check</label>
+<textarea id="preview" readonly aria-label="Report preview"></textarea>
+<div class="flow"><button class="dark" id="copy">Copy report</button><button id="download">Download .txt</button><button id="share">Share…</button></div><p id="notice" role="status"></p></dialog>
+<script>
+'use strict';
+const sections=[];
+function group(name, hint, rows) {
+  sections.push({name,hint,rows:typeof rows==='string'?rows.trim().split('\n'):rows});
+}
+group('Parent access','Hold the gear for three seconds. Choose a result for each check. Tap it again to undo. Use Notes to add priority or feedback.',`
+A three-second hold opens the branded For grown-ups card.
+Releasing early cancels the hold.
+The iPhone number pad opens automatically.
+The question, answer field and submit button stay accessible above the keyboard.
+A wrong answer keeps the board locked and shows a new question.
+The right answer opens Parent Mode.
+Closing with × returns to play without unlocking controls.
+Returning to play locks the controls again.
+The prompt works in portrait.
+The prompt works in landscape.`);
+group('Parent navigation','Try each tab after scrolling to the bottom of another one.',`
+Play, Sounds and Modes open the expected screens.
+Each tab opens at the top of its content.
+The header and navigation stay easy to reach.
+The Dynamic Island and home indicator never cover controls.
+Text is readable without zooming.
+Buttons are easy to tap.
+Scrolling feels smooth.
+There is no accidental sideways scrolling.
+Close and Back behave consistently.
+The app icon and branding look consistent.`);
+group('Play board','Check for gaps, cropped photos and overlapping labels at each size. Use temporary presets.',[
+'Add a sound to the play board.','Remove a sound from play.','The removed sound is still in Sounds.','Drag tiles into a new order.','Swap a tile when the board is full.','Shuffle changes the selection.','Undo restores the previous board.','Add and remove a favorite.','Apply a preset.','Save a custom preset.','Restore that preset.','Reopen the app and verify the tile order.',
+...[1,2,3,4,6,8,9,12].flatMap(n=>['portrait','landscape'].map(o=>n+' tile'+(n===1?'':'s')+' · '+o+' layout'))]);
+group('Sound library','Use the Sounds tab with at least one personal recording.',`
+All 35 included sounds are available.
+All shows the entire collection.
+Built-in shows only included sounds.
+My recordings shows personal recordings.
+Search finds the expected sounds.
+Category filters work.
+Preview plays the selected sound.
+A second preview stops the first.
+Adding a sound puts it where expected.
+Duplicate sounds are handled clearly.
+Counts update after changes.`);
+const sounds='Puppy|Kitty|Duck|Car|Cow|Horse|Sheep|Pig|Rooster|Elephant|Frog|Owl|Monkey|Bee|Bird|Bell|Train|Race car|Drum|Guitar|Piano|Rain|Water|Thunder|Applause|Fire truck|Airplane|Boat horn|Doorbell|Xylophone|Lullaby|Boing|Bubbles|Sparkle|Whistle'.split('|');
+group('Audio & playback','Start at low volume. For each clip, check recognition, clarity, loudness and endings. Listen for harsh vehicle sounds and a gentle lullaby.',[
+'Every included sound plays.','Sounds match their photos and labels.','Playback begins promptly.','No crackling, clipping or distortion.','Volume is consistent between sounds.','Endings sound natural with no long silence.','Tapping the same tile stops playback.','Rapid taps on different tiles stay responsive.','Multiple fingers do not cause stuck audio.','Repeated taps on one tile stay responsive.','Volume limits are respected.','Calm mode fades smoothly.','The playback indicator matches the sound.',
+...sounds.map(s=>s+' · '+({Puppy:'clear bark',Kitty:'natural meow',Duck:'distinct quack',Monkey:'recognizable synthesized call',Bird:'pleasant pitch',Rain:'natural and relaxing'}[s]||'listen and rate'))]);
+group('Recordings','Use a short test recording and get permission before recording anyone else.',`
+The microphone permission request is clear.
+Start and stop recording reliably.
+The duration is visible and accurate.
+Recording stops cleanly at the time limit.
+Very short recordings work.
+Automatic silence trimming works.
+Volume balancing sounds natural.
+Adjusting trim start and end changes the preview.
+Record multiple takes.
+Switching takes plays the correct recording.
+Saving retains the selected take.
+Cancel discards unsaved changes.
+Edit a saved recording.
+Add and play extra clips.
+Add and play a spoken label.
+Saved recordings survive a restart.
+Sample · normal speaking voice
+Sample · whisper
+Sample · loud sound at safe playback volume
+Sample · familiar family voice
+Sample · background noise
+Sample · several seconds of silence before speech`);
+group('Photos & imports','Use sample photos and a short video with a clear audio track.',`
+Camera permission works.
+Take a new photo.
+Choose a photo from the library.
+Select a portrait image.
+Select a landscape image.
+Crop and position a photo.
+Photo orientation stays correct.
+Changing the photo preserves the sound.
+Import an audio file.
+Extract sound from a video.
+Cancel file selection safely.
+Unsupported files produce a helpful error.`);
+group('Child profiles','Create two temporary profiles with different boards and settings.',`
+Create a profile.
+Rename a profile.
+Switch between profiles.
+Each profile remembers its board.
+Favorites stay separate.
+Preferences stay separate.
+The shared sound library stays consistent.
+Toddler mode limits play to six tiles.
+Switching preserves both boards without interruptions.
+Recently played stays separate.
+Learning progress stays separate.
+The last profile stays selected after restart.`);
+group('Appearance','Check text, photos and controls on both play and parent screens.',`
+Classic theme
+Farm theme
+Ocean theme
+Dinosaurs theme
+Vehicles theme
+Family theme
+Light appearance
+Dark appearance
+Use device follows the iPhone appearance.
+High contrast improves readability.
+Reduced motion limits animation.
+Text is legible in each appearance.
+Photos remain clear across themes.
+Parent and play screens look consistent.`);
+group('Learning activities','Use two photo recordings for Family voices. Hold the gear to exit each activity.',[
+...['Find the sound','Sound memory','Animal matching','First words','Family voices','Musical playground'].flatMap(g=>['starts correctly','audio works','exits cleanly'].map(t=>g+' · '+t)),
+'Correct answers receive positive feedback.','Incorrect answers get encouraging feedback.','Difficulty progresses appropriately.','Instructions are clear to a young child.','Spoken labels sound correct.','Too few sounds produce helpful guidance.','Exiting restores the original board.','Learning insights update accurately.']);
+group('Bedtime','Select five minutes before starting. Keep tapping different sounds in the final 30 seconds.',`
+Bedtime play starts.
+The five-minute timer is selectable.
+The countdown begins.
+Different sounds share one timer.
+Volume gradually drops in the final 30 seconds.
+Playback stops at zero.
+Cancel a second timer early.
+Normal volume returns after bedtime.
+The timer behaves correctly after backgrounding.
+The dim appearance is comfortable in a dark room.`);
+group('iPhone behavior','Start at a safe volume, especially when changing audio outputs. Use Skip if an accessory is unavailable.',`
+Playback with Silent Mode on behaves as expected.
+Playback with Silent Mode off works.
+Physical volume buttons adjust playback.
+Connect Bluetooth headphones or AirPods.
+Disconnect headphones during playback without a loud surprise.
+Lock and unlock the phone.
+Switch apps and return.
+Playback recovers after a phone call.
+Playback recovers after Siri.
+Open and close Control Center.
+Rotate during playback.
+Rotate during recording.
+All editable fields bring up the correct keyboard.
+Keyboards dismiss without trapping controls.
+Force-close and reopen the app.
+Restart the phone and reopen the app.`);
+group('Offline use','Leave this page open. Turn on Airplane Mode and disable Wi-Fi. Restore connectivity when finished.',`
+Launch Tiny Sounds from a closed state.
+Play included sounds.
+Play personal recordings.
+View saved photos.
+Create and save a recording.
+Change profiles.
+Change preferences.
+Start learning activities.
+Close and reopen while offline.
+Offline changes persist.`);
+group('Backups & privacy','Export your real board first and keep it safe. Test imports with temporary data only. Importing can replace the board. Never attach a family backup to a test report.',`
+Export a board backup.
+Save it to Files.
+Locate the exported file in Files.
+Cancel an export without errors.
+Change the temporary board after export.
+Import the saved test backup.
+Photos and audio are restored.
+Player settings are restored.
+Restore a local backup.
+Destructive actions ask for confirmation. Cancel without erasing real data.
+Privacy information is easy to find.`);
+group('Performance','Use a test board. Stop if the phone becomes unusually hot.',`
+Use the app for 15 minutes without interruption.
+Tap rapidly for 30 seconds.
+Switch repeatedly between parent and play screens.
+Open and close the recording editor repeatedly.
+Create several sounds with photos.
+The phone stays at a reasonable temperature.
+Battery use seems reasonable.
+No freezing or slow transitions.
+No unexpected crashes.
+Recordings and settings remain intact.`);
+group('Toddler test','Supervise at a safe volume. Observe before offering help. Use notes for reactions without recording identifying details.',`
+The child understands what to do without instructions.
+They can tap the intended button.
+They find favorite sounds easily.
+They stay out of Parent Mode.
+They avoid stopping playback accidentally.
+They can play without visible frustration.
+No sound seems frightening or unpleasant.
+Familiar voices or faces are recognized.
+They engage with a learning activity.
+They choose to return to the app.`);
+const $=id=>document.getElementById(id);
+const key='tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
+const metadata=['build','date','device','ios','general'];
+const base=sections.flatMap((s,i)=>s.rows.map((title,n)=>({i,id:(i+1)+'.'+(n+1),title})));
+const now=new Date();
+$('date').value=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const initial=()=>({format:key,meta:Object.fromEntries(metadata.map(k=>[k,$(k).value])),answers:{},extra:[],section:0});
+let data=initial(),view='all',opened=new Set(),stale=false;
+function validate(x){
+  if(!x||x.format!==key||!Number.isInteger(x.section)||!sections[x.section]||!Array.isArray(x.extra)||!x.answers||Array.isArray(x.answers)||typeof x.answers!=='object')throw Error();
+  if(!metadata.every(k=>typeof x.meta[k]==='string'))throw Error();
+  const ids=new Set(base.map(t=>t.id));
+  x.extra.forEach((t,n)=>{
+    if(t.id!=='E'+(n+1)||!Number.isInteger(t.i)||!sections[t.i]||typeof t.title!=='string')throw Error();
+    ids.add(t.id);
+  });
+  for(const [id,a] of Object.entries(x.answers)){
+    if(!ids.has(id)||!['',...states].includes(a.status)||!priorities.includes(a.priority)||typeof a.note!=='string')throw Error();
+  }
+  return x;
+}
+function message(msg,warn=false){$('save').textContent=msg;$('save').classList.toggle('warn',warn)}
+function save(){
+  if(stale)return message('Another tab changed this checklist. Back up this tab before reloading.',true);
+  try{localStorage.setItem(key,JSON.stringify(data));message('Saved on this browser · '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}
+  catch{message('Browser storage unavailable. Save a backup before closing.',true)}
+}
+try{
+  const saved=localStorage.getItem(key);
+  if(saved)data=validate(JSON.parse(saved));
+  message(saved?'Resumed from this browser':'Progress saves in this browser');
+}catch{message('Could not load saved data. Keep a backup of your results.',true)}
+window.addEventListener('storage',e=>{if(e.key===key){stale=true;save()}});
+for(const k of metadata){
+  $(k).value=data.meta[k];
+  $(k).oninput=()=>{data.meta[k]=$(k).value;save()};
+}
+function tests(){return [...base,...data.extra]}
+function answer(t){return data.answers[t.id]||{status:'',priority:'Unassigned',note:''}}
+function issue(t){return ['Fail','Blocked'].includes(answer(t).status)}
+function feedback(t){return Boolean(answer(t).note.trim()||answer(t).priority!=='Unassigned'||t.id.startsWith('E'))}
+function rank(t){return priorities.indexOf(answer(t).priority)}
+function summary(list){
+  const n=Object.fromEntries(states.map(k=>[k,0]));
+  list.forEach(t=>{const s=answer(t).status;if(s)n[s]++});
+  n.done=states.reduce((a,k)=>a+n[k],0);
+  return n;
+}
+function elem(tag,cls,txt){
+  const node=document.createElement(tag);
+  if(cls)node.className=cls;
+  if(txt!==undefined)node.textContent=txt;
+  return node;
+}
+function go(i,mode='all'){
+  data.section=i;view=mode;opened.clear();save();render();
+  window.scrollTo(0,0)
+}
+sections.forEach((s,i)=>{
+  const b=elem('button','jump');
+  b.append(elem('span','',String(i+1).padStart(2,'0')),elem('span','',s.name),elem('span'));
+  b.onclick=()=>go(i);
+  $('nav').append(b);
+  $('jump').add(new Option(s.name,i));
+});
+for(const [label,value] of [['All issues','issues'],['All notes','feedback'],['View report','report']])$('jump').add(new Option(label,value));
+$('jump').onchange=()=>{
+  const selected=$('jump').value;
+  if(selected==='report'){progress();showReport()}
+  else if(['issues','feedback'].includes(selected))go(data.section,selected);
+  else go(Number(selected));
+};
+const globalView=()=>['issues','feedback'].includes(view);
+function progress(){
+  const all=tests(),n=summary(all);
+  const pct=n.done===all.length?100:Math.min(99.9,Math.round(1000*n.done/all.length)/10);
+  $('pct').textContent=pct+'%';$('bar').style.width=pct+'%';
+  $('count').textContent=n.done+' of '+all.length;
+  $('stats').replaceChildren(...states.map((s,i)=>{
+    const el=elem('span');el.append(elem('b','',n[s]),' '+['pass','fail','blocked','skip'][i]);return el
+  }));
+  sections.forEach((s,i)=>{
+    const rows=all.filter(t=>t.i===i), count=summary(rows).done+'/'+rows.length;
+    const b=$('nav').children[i];
+    b.lastChild.textContent=count;
+    b.classList.toggle('current',!globalView()&&data.section===i);
+    $('jump').options[i].textContent=(i+1)+'. '+s.name+'  ·  '+count;
+    if(i===data.section)$('sectionCount').textContent=count+' reviewed';
+  });
+  $('jump').value=globalView()?view:String(data.section);
+  $('filters').querySelector('[data-view="issues"]').textContent='All issues ('+(n.Fail+n.Blocked)+')';
+  $('filters').querySelector('[data-view="feedback"]').textContent='All notes ('+all.filter(feedback).length+')';
+  if(globalView())$('sectionCount').textContent='Across all sections';
+}
+function details(t,a,card,button){
+  const form=elem('div','edit');
+  const row=elem('div','row');
+  const label=elem('label','','Priority  ');
+  const select=elem('select');
+  priorities.forEach(v=>select.add(new Option(v,v)));select.value=a.priority;
+  select.onchange=()=>{a.priority=select.value;record()};
+  label.append(select);
+  const done=elem('button','','Done');
+  done.onclick=()=>{opened.delete(t.id);if(view!=='all')render();else{const fresh=makeCard(t);card.replaceWith(fresh);fresh.querySelector('.choice button:last-child').focus({preventScroll:true})}};
+  row.append(label,done);
+  const note=elem('textarea');note.rows=3;note.placeholder='What happened? What did you expect? How can we repeat it?';note.value=a.note;
+  const nl=elem('label','','Notes & suggestions');nl.append(note);
+  note.oninput=()=>{a.note=note.value;record()};
+  function record(){data.answers[t.id]=a;button.textContent=feedback(t)?'Edit note':'Notes';save();progress()}
+  form.append(row,nl);card.append(form);button.setAttribute('aria-expanded','true');
+}
+function makeCard(t){
+  const a=answer(t), card=elem('article','case'), title=elem('h3','caseTitle');
+  card.dataset.status=a.status;card.id='test-'+t.id;
+  if(globalView()||a.priority!=='Unassigned')card.append(elem('div','eyebrow',(globalView()?sections[t.i].name+' · ':'')+a.priority));
+  title.append(elem('span','',t.id),t.title);
+  const buttons=elem('div','choice');
+  buttons.setAttribute('role','group');buttons.setAttribute('aria-label',t.title);
+  const edit=elem('button','',feedback(t)?'Edit note':'Notes');
+  edit.setAttribute('aria-expanded','false');
+  states.forEach(s=>{
+    const b=elem('button',s,s);
+    b.setAttribute('aria-pressed',a.status===s);
+    b.onclick=()=>{
+      a.status=a.status===s?'':s;
+      data.answers[t.id]=a;
+      if(issue(t))opened.add(t.id);
+      else if(!feedback(t))opened.delete(t.id);
+      save();
+      if(view==='issues'&&!issue(t)||view==='todo'&&a.status&&!issue(t)&&!opened.has(t.id)){render();return}
+      progress();
+      const fresh=makeCard(t);
+      card.replaceWith(fresh);
+      fresh.querySelector('.'+s).focus({preventScroll:true});
+    };
+    buttons.append(b);
+  });
+  edit.onclick=()=>{
+    const form=card.querySelector('.edit');
+    if(form){form.querySelector('button').click()}
+    else{opened.add(t.id);details(t,a,card,edit)}
+  };
+  buttons.append(edit);card.append(title,buttons);
+  if(globalView()&&a.note.trim()){
+    const note=elem('p','hint',a.note);note.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px';card.append(note)
+  }
+  if(opened.has(t.id))details(t,a,card,edit);
+  return card;
+}
+function render(){
+  const i=data.section, s=sections[i],all=tests(),global=globalView();
+  const list=global?all.filter(view==='issues'?issue:feedback).sort((a,b)=>rank(a)-rank(b)):
+    all.filter(t=>t.i===i&&(view!=='todo'||!answer(t).status||opened.has(t.id)));
+  $('heading').textContent=global?(view==='issues'?'Issues to review':'Notes & ideas'):s.name;
+  $('step').textContent=global?'Review · v27.4':'Section '+String(i+1).padStart(2,'0')+' / '+sections.length;
+  $('hint').textContent=global?'Sorted by priority. Choose All to return to your section.':s.hint;
+  for(const b of $('filters').children)b.setAttribute('aria-pressed',view===b.dataset.view);
+  $('items').replaceChildren(...list.map(makeCard));
+  if(!list.length)$('items').append(elem('div','nothing',global?'Nothing to review yet.':'No untested checks in this section.'));
+  $('prev').disabled=!global&&!i;
+  $('prev').textContent=global?'← Checklist':'← Previous';
+  $('next').textContent=global||i===sections.length-1?'View report':'Next section →';
+  $('extra').hidden=global;
+  progress();
+}
+$('filters').onclick=e=>{if(e.target.dataset.view){view=e.target.dataset.view;opened.clear();render()}};
+$('prev').onclick=()=>go(globalView()?data.section:data.section-1);
+$('next').onclick=()=>{if(globalView()||data.section===sections.length-1)showReport();else go(data.section+1)};
+$('custom').onsubmit=e=>{
+  e.preventDefault();const title=$('extraText').value.trim();if(!title)return;
+  const t={i:data.section,id:'E'+(data.extra.length+1),title};data.extra.push(t);
+  opened.add(t.id);$('extraText').value='';$('extra').open=false;save();render();
+  $('test-'+t.id).scrollIntoView({block:'center'});
+};
+function report(){
+  const all=tests(),n=summary(all),m=data.meta;
+  const lines=['TINY SOUNDS · iPhone test report','Build '+(m.build||'unknown')+' · '+m.date+' · '+(m.device||'iPhone')+' · iOS '+(m.ios||'unspecified'),
+    n.done+' of '+all.length+' reviewed · '+states.map(k=>n[k]+' '+k).join(' · ')+' · '+(all.length-n.done)+' untested'];
+  if(m.general.trim())lines.push('','OVERALL FEEDBACK',m.general);
+  const describe=t=>{
+    const a=answer(t);
+    return '['+(a.status||'Untested')+'] '+t.id+' '+t.title+(a.priority==='Unassigned'?'':' ('+a.priority+')')+(a.note.trim()?'\n    '+a.note.replaceAll('\n','\n    '):'');
+  };
+  const flagged=all.filter(t=>issue(t)||feedback(t)).sort((a,b)=>rank(a)-rank(b)||Number(issue(b))-Number(issue(a)));
+  lines.push('','ISSUES, NOTES & IDEAS');
+  if(!flagged.length)lines.push('None recorded.');
+  for(const t of flagged)lines.push('',sections[t.i].name+' · '+answer(t).priority,describe(t));
+  lines.push('','SECTION RESULTS');
+  sections.forEach((s,i)=>{
+    const list=all.filter(t=>t.i===i),counts=summary(list);
+    lines.push('',(i+1)+'. '+s.name+' · '+counts.done+'/'+list.length+' reviewed');
+    if($('includeAll').checked)for(const t of list)lines.push('['+(answer(t).status||'Untested')+'] '+t.id+' '+t.title);
+  });
+  return lines.join('\n');
+}
+function showReport(){
+  $('notice').textContent='';$('preview').value=report();
+  $('share').hidden=!navigator.share;$('output').showModal();$('preview').scrollTop=0;
+}
+$('includeAll').onchange=()=>{$('preview').value=report();$('notice').textContent=''};
+$('report').onclick=showReport;$('close').onclick=()=>$('output').close();
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('preview').value);$('notice').textContent='Copied. Paste it into this chat.'}
+  catch{$('preview').focus();$('preview').select();$('notice').textContent='Select all and copy the report above.'}
+};
+$('share').onclick=async()=>{
+  try{await navigator.share({title:'Tiny Sounds test report',text:$('preview').value})}
+  catch(err){if(err.name!=='AbortError')$('notice').textContent='Use Download .txt to share the complete report.'}
+};
+function download(content,extension,mime){
+  const a=elem('a');a.href=URL.createObjectURL(new Blob([content],{type:mime}));
+  a.download='Tiny-Sounds-checklist-'+(data.meta.date||'session')+'.'+extension;
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+$('download').onclick=()=>download($('preview').value,'txt','text/plain;charset=utf-8');
+$('backup').onclick=()=>download(JSON.stringify(data),'json','application/json');
+$('restore').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  e.target.value='';
+  try{
+    const incoming=validate(JSON.parse(await file.text()));
+    if(!confirm('Replace this browser’s checklist with the selected backup?'))return;
+    data=incoming;stale=false;
+    for(const k of metadata)$(k).value=data.meta[k];
+    go(data.section);
+  }catch{alert('Choose a valid Tiny Sounds checklist JSON backup. Your results are unchanged.')}
+};
+render();
+if(location.protocol==='https:'||location.hostname==='127.0.0.1'){
+  navigator.serviceWorker?.register('./offline.js').catch(()=>{});
+}
+</script>
+</html>
