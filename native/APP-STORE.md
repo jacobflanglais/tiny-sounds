@@ -4,8 +4,8 @@ The Capacitor project packages the local edition. It has no account, sync, invit
 
 ## Build and sign
 
-1. On a Mac with Node 22+ and Xcode 26 or later, run `npm ci` and `npm run sync` in this directory. Run sync after web changes. Generated web assets are ignored. The checked-in artwork can be regenerated with `node artwork.mjs`. The synthetic Monkey effect can be regenerated with Node and FFmpeg using `node monkey.mjs`.
-2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.1 and increment the build number for each upload.
+1. On a Mac with Python 3.9+, Node 22+ and Xcode 26 or later, run `npm ci` and `npm run sync` in this directory. Run sync after web changes. Generated web assets are ignored. The checked-in artwork can be regenerated with `node artwork.mjs`. The synthetic Monkey effect can be regenerated with Node and FFmpeg using `node monkey.mjs`.
+2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.2 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
 ## Review notes and acceptance checks
@@ -24,3 +24,11 @@ Launch directly into play. No login is required. Hold the gear for three seconds
 *Family voices and sound games*
 
 Tap a picture to hear a familiar voice, animal or vehicle. Build a board together with your own photos and recordings. Switch between players, try a matching game or wind down with quieter play. Works offline without an account.
+
+## Keep a personal Xcode copy up to date
+
+Quit Xcode. Run `python3 -I native/TinySounds.py` from the repo or `python3 -I ~/Downloads/TinySounds.py` from the standalone download. Select the existing Tiny Sounds folder containing ios. Pick **Tiny Sounds Auto** in Xcode and run on the phone. This setup uses Xcode's Python and Git. No npm setup is needed for a previously exported project.
+
+Each Debug build with that scheme fetches public main. The Mac packages the web assets locally and replaces App/public only when they change. The first previous folder is kept in ios/App/.tiny-sounds/original. Avoid making edits inside public. The scheme leaves the team, bundle ID, Xcode version fields, Swift files and plugins alone. The in-app version identifies the bundled assets. A native wrapper or packaging change requires updating the Mac setup separately.
+
+Check ios/App/.tiny-sounds/last-sync.txt for the last successful revision. Network failures retain the installed assets. Select the original App scheme to stop checking. For release archives use a reviewed checkout, run npm ci and npm run sync, and verify the Xcode version and build number separately. The scheme runs only for Debug builds. Nothing is downloaded by the installed app.

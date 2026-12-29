@@ -1,9 +1,9 @@
 {
   "name": "tiny-sounds-ios",
   "private": true,
-  "version": "27.1.0",
+  "version": "27.2.0",
   "scripts": {
-    "sync": "node build.mjs && cap sync ios"
+    "sync": "python3 TinySounds.py --package && cap sync ios"
   },
   "dependencies": {
     "@capacitor/cli": "8.7.2",

@@ -3,3 +3,9 @@ native/www/
 .DS_Store
 *.xcuserstate
 xcuserdata/
+
+# Local Xcode auto-sync state and installed copy
+native/ios/App/.tiny-sounds/
+native/ios/App/TinySounds.py
+native/ios/App/App.xcodeproj/xcshareddata/xcschemes/Tiny Sounds Auto.xcscheme
+__pycache__/

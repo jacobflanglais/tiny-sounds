@@ -62,14 +62,11 @@ def native(page, url):
     assert page.is_hidden('#parents')
     question = page.inner_text('#gate-question')
     result = str(sum(map(int, re.findall(r'\d+', question))))
-    pad = page.locator('#gate-pad')
-    for digit in '12':
-        pad.get_by_text(digit, exact=True).tap()
-    page.tap('#gate-delete')
-    assert page.input_value('#answer') == '1'
-    page.tap('#gate-clear')
-    for digit in result:
-        pad.get_by_text(digit, exact=True).tap()
+    assert page.locator('#gate-pad').count() == 0
+    assert page.get_attribute('#answer', 'inputmode') == 'numeric'
+    assert not page.evaluate("document.activeElement.id === 'answer'")
+    page.tap('#answer')
+    page.keyboard.type(result)
     assert page.input_value('#answer') == result
     page.tap('#gate-form .button')
     page.click('#open-account')

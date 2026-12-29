@@ -1590,15 +1590,6 @@ function askAdult() {
   if(!$('#gate').open) $('#gate').showModal();
   else $('#gate-title').focus();
 }
-$('#gate-pad').onclick=e=>{
-  const key=e.target.closest('button');
-  if(!key) return;
-  const field=$('#answer');
-  field.blur();
-  if(key.id==='gate-clear') field.value='';
-  else if(key.id==='gate-delete') field.value=field.value.slice(0,-1);
-  else if(field.value.length<field.maxLength) field.value+=key.textContent;
-};
 $('#gate-form').onsubmit=e=>{
   e.preventDefault();
   if($('#answer').value.trim()!==answer){ $('#gate-error').textContent='Try this question instead.';askAdult();return; }
