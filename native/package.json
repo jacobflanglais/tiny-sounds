@@ -1,7 +1,7 @@
 {
   "name": "tiny-sounds-ios",
   "private": true,
-  "version": "27.0.0",
+  "version": "27.1.0",
   "scripts": {
     "sync": "node build.mjs && cap sync ios"
   },

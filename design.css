@@ -118,7 +118,14 @@ html.bedtime #gear{background:#1f323d;color:#b6c8cb}
 #family-links strong{display:block;font-size:14px;margin-bottom:10px}
 #family-links input{width:100%}
 #family-links .text-button{margin-right:18px}
-#answer{display:block;min-height:48px;width:100%;margin:12px 0}
+#gate{width:min(380px,calc(100% - 28px));overflow:auto}
+#gate-title:focus{outline:none}
+#answer{display:block;min-height:48px;width:100%;margin:12px 0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;text-align:center;font-size:20px;font-weight:600}
+#gate-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:12px}
+#gate-pad button{min-height:46px;background:var(--soft);color:var(--ink);border:0;border-radius:13px;font-size:20px;font-weight:600}
+#gate-pad #gate-clear{font-size:15px}
+#gate-pad button:active{background:var(--ink);color:var(--paper)}
+#gate-error:empty{display:none}
 #gate-error{color:var(--accent)}
 #gate .button{width:100%}
 #privacy .button{white-space:normal}

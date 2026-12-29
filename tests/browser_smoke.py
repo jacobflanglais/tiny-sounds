@@ -49,21 +49,34 @@ def check(page, url, site):
 def native(page, url):
     page.goto(url)
     page.wait_for_load_state("networkidle")
-    page.wait_for_function('initialized && window.localEdition')
+    page.wait_for_selector('.sound-tile')
+    assert page.evaluate('window.localEdition')
     page.locator('#gear').press('Enter', delay=3200)
     page.wait_for_selector('#gate[open]')
-    page.fill('#answer', '0')
+    assert not page.evaluate("document.activeElement.id === 'answer'")
+    page.tap('#answer')
+    assert page.evaluate("document.activeElement.id === 'answer'")
+    page.keyboard.type('00')
     page.press('#answer', 'Enter')
     page.wait_for_selector('#gate-error:not(:empty)')
     assert page.is_hidden('#parents')
     question = page.inner_text('#gate-question')
-    page.fill('#answer', str(sum(map(int, re.findall(r'\d+', question)))))
-    page.press('#answer', 'Enter')
+    result = str(sum(map(int, re.findall(r'\d+', question))))
+    pad = page.locator('#gate-pad')
+    for digit in '12':
+        pad.get_by_text(digit, exact=True).tap()
+    page.tap('#gate-delete')
+    assert page.input_value('#answer') == '1'
+    page.tap('#gate-clear')
+    for digit in result:
+        pad.get_by_text(digit, exact=True).tap()
+    assert page.input_value('#answer') == result
+    page.tap('#gate-form .button')
     page.click('#open-account')
     assert page.is_hidden('#sync-login')
     page.click('#close-account')
     page.click('#open-privacy')
-    page.wait_for_function("document.querySelector('#credits').textContent.includes('synthesized animal')")
+    page.locator('#credits', has_text='synthesized animal').wait_for(state='attached')
     assert page.evaluate('!window.supabase && !document.querySelector("#check-update")')
     print('Packaged UI, parental challenge, backups panel and credits passed')
 
@@ -81,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
     for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',))]:
-        tab = browser.new_page(viewport={'width': 390, 'height': 844})
+        tab = browser.new_page(has_touch=True, viewport={'width': 390, 'height': 844})
         tab.on('pageerror', lambda err: errors.append(str(err)))
         test(tab, *args)
         tab.close()

@@ -1586,9 +1586,19 @@ function askAdult() {
   answer=String(a+b);
   $('#gate-question').textContent='What is '+a+' plus '+b+'?';
   $('#answer').value='';
+  // The hold timer has no iOS keyboard activation. Leave input focus to a direct tap.
   if(!$('#gate').open) $('#gate').showModal();
-  $('#answer').focus();
+  else $('#gate-title').focus();
 }
+$('#gate-pad').onclick=e=>{
+  const key=e.target.closest('button');
+  if(!key) return;
+  const field=$('#answer');
+  field.blur();
+  if(key.id==='gate-clear') field.value='';
+  else if(key.id==='gate-delete') field.value=field.value.slice(0,-1);
+  else if(field.value.length<field.maxLength) field.value+=key.textContent;
+};
 $('#gate-form').onsubmit=e=>{
   e.preventDefault();
   if($('#answer').value.trim()!==answer){ $('#gate-error').textContent='Try this question instead.';askAdult();return; }
@@ -2107,8 +2117,8 @@ window.addEventListener('pagehide', () => {
   }
 });
 window.addEventListener('blur', cancelHold);
-document.addEventListener('contextmenu', e => { if ($('#parents').hidden) e.preventDefault(); });
-document.addEventListener('touchmove', e => { if ($('#parents').hidden) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if ($('#parents').hidden && !$('#gate').open) e.preventDefault(); });
+document.addEventListener('touchmove', e => { if ($('#parents').hidden && !$('#gate').open) e.preventDefault(); }, { passive: false });
 
 // Read user media without decoding every sound into memory. Never discard a damaged recording.
 async function checkMedia(items) {
