@@ -1,0 +1,74 @@
+/* Parent surfaces. Tile and photo colors stay independent of the app chrome. */
+:root {
+  --surface:#fffdf7; --soft:#e6ebdd; --muted:#586a5e; --accent:#a94e29;
+  --shade:#253e3410; --focus:#38745c;
+  font-family:-apple-system,BlinkMacSystemFont,"Avenir Next",system-ui,sans-serif;
+  -webkit-text-size-adjust:100%;
+}
+:root.night {
+  color-scheme:dark; --paper:#15251f; --ink:#f5f1e7; --surface:#20342c; --soft:#30483d;
+  --muted:#b9cbbf; --line:#445d50; --accent:#ffb08b; --shade:#0003; --focus:#ffc29e;
+}
+:root.high-contrast {--accent:#662500;--soft:#e5efea;--surface:white;--focus:#0057b8}
+.nav-icon{width:18px;height:18px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none;vertical-align:middle;pointer-events:none;flex-shrink:0}
+.settings-tabs{border:0;gap:3px;background:var(--soft);padding:4px;border-radius:17px}
+.settings-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:13px;padding:8px;color:var(--muted);font-weight:600}
+.settings-tabs button[aria-selected=true]{background:var(--surface);box-shadow:0 2px 6px var(--shade);color:var(--ink)}
+.settings-tabs span{margin:0;font-size:11px;font-variant-numeric:tabular-nums}
+.parent-header,.settings-controls{background:var(--paper)}
+#parents .wordmark{font-weight:850;letter-spacing:-.055em}
+#parents h2{font-weight:720;letter-spacing:-.035em}
+#parents .dialog-heading h2{font:600 25px/1.15 Georgia,serif}
+#parents .helper,.setting-toggle small,.preset-desc,.collection-heading p,.saved-detail,.card-detail{font-size:13px;line-height:1.45;color:var(--muted)}
+#parents .collection-heading{margin-bottom:16px}
+#parents .settings-block,.edit-card,.saved-card,.preset-card,dialog,.audio-tools,.sub-section{background:var(--surface);border-color:var(--line);color:var(--ink)}
+#parents .eyebrow,.eyebrow{color:var(--accent);font-weight:750;letter-spacing:.15em}
+#parents :is(.light,#open-account,#favorites,.saved-toggle.selected,.library-tools select),.light,.icon-button:hover{background:var(--soft);color:var(--ink)}
+#parents #favorites[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#parents .icon-button,.text-button,#parents .setting-control .field-label span,h2 #count{color:var(--ink)}
+#parents #sync-badge.attention,#parents #sound-delete,#parents .favorite[aria-pressed=true]{color:var(--accent)}
+#parents :is(.saved-toggle,.card-controls),h2 #count{border-color:var(--line)}
+#parents .saved-actions button,#parents #open-account,#parents #back,.source-pills button,.saved-toggle{min-height:44px}
+#parents :is(.card-title,.saved-name){font-size:15px;letter-spacing:-.02em}
+#parents .saved-toggle{font-size:12px}
+#parents .card-title{margin-top:10px}
+.card-controls .icon-button{flex:1}
+#parents .card-controls .move-controls{display:contents}
+#parents .card-controls .icon-button{min-width:0;padding:0}
+#parents .card-controls .nav-icon{width:20px;height:20px}
+.appearance-row,.profile-row{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 16px;font-size:14px;font-weight:650;flex-wrap:wrap}
+#parents :is(input:not([type=checkbox],[type=range]),select),dialog :is(input:not([type=checkbox],[type=range]),select),.appearance-row select{
+  background:var(--paper);border:1px solid var(--line);border-radius:12px;color:var(--ink);
+  padding:10px;font-size:16px;max-width:100%;min-height:44px
+}
+#parents .library-tools select{max-width:115px;font-size:14px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.night :is(.sound-tile,.swap-option,.story-chip,.card-thumb,.find-score,#gear,.notice,.sync-conflict,.form-error,#media-warning,.update-banner){color:#19332a}
+.night .has-photo .tile-name{color:white}
+.night .sound-tile,.night #flash{background:color-mix(in srgb,var(--tile-color) 35%,#15251f);color:#fff}
+.night .sound-tile img,.night #flash img{filter:brightness(.8)}
+.night :is(.find-bar,.find-launch,.story-launch,.record-area,.frame-controls,.photo-picker,.label-clip,.extra-clip-row){color:var(--ink);background:var(--soft)}
+.night .sync-conflict :is(.helper,p){color:#374639!important}
+.night .notice{color:var(--paper)}
+.night .form-error{color:#841e12}
+.night .icon-button{color:var(--ink)}
+.night .setting-toggle input,.night input[type=range]{accent-color:#a5c5af}
+.night .settings-tabs button[aria-selected=true]{background:#13241e}
+.night .play-indicator{background:#fff9}
+.night .play-indicator i{background:#14251f}
+.night .parent-footer{color:var(--muted)}
+@media(max-width:600px){
+  #parents .collection-heading p{font-size:12px}
+  .settings-tabs button{padding:6px 2px;gap:4px;font-size:13px}
+  .settings-tabs .nav-icon{width:16px;height:16px}
+  .board-actions{gap:6px}
+  #parents .board-actions button{font-size:12px;padding-inline:9px}
+  #parents .helper,.setting-toggle small,.preset-desc,.saved-detail,.card-detail{font-size:12px}
+}
+@media(max-width:355px){.settings-tabs .nav-icon{display:none}#parents .collection-heading p{display:none}}
+@media(prefers-reduced-motion:no-preference){
+  dialog[open]{animation:dialog-enter .16s ease-out}
+  .button,.settings-tabs button,.saved-toggle{transition:background-color .16s ease,box-shadow .16s ease}
+}
+@keyframes dialog-enter{from{opacity:.3;transform:translateY(8px)}}
+@media print{html.night{color-scheme:light;--paper:white;--ink:#182820}}

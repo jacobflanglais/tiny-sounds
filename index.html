@@ -2,17 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f2e9">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v22">
+  <meta name="app-version" content="v23">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./design.css">
   <script src="./demo-sounds.js" defer></script>
   <script src="./bonus-sounds.js" defer></script>
   <script src="./catalog.js" defer></script>
@@ -62,9 +63,9 @@
       </div>
       <div class="settings-controls"><div class="collection-heading"><div><h2><span id="settings-heading">On the play screen</span> <span id="count"></span></h2><p id="collection-helper">Keep 12 favorites on play. Swap them whenever you like.</p></div><button id="add" class="button dark"><span aria-hidden="true">＋</span> Add a sound</button></div>
       <div class="settings-tabs" role="tablist" aria-label="Soundboard settings">
-        <button id="tab-play" role="tab" aria-label="Play screen" aria-selected="true" aria-controls="panel-play" tabindex="0">Play <span id="active-tab-count" aria-hidden="true">4</span></button>
-        <button id="tab-sounds" role="tab" aria-label="Sounds" aria-selected="false" aria-controls="panel-sounds" tabindex="-1">Sounds <span id="sounds-tab-count" aria-hidden="true">35</span></button>
-        <button id="tab-settings" role="tab" aria-label="Presets and settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1">Modes</button>
+        <button id="tab-play" role="tab" aria-label="Play screen" aria-selected="true" aria-controls="panel-play" tabindex="0"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"/></svg>Play <span id="active-tab-count" aria-hidden="true">4</span></button>
+        <button id="tab-sounds" role="tab" aria-label="Sounds" aria-selected="false" aria-controls="panel-sounds" tabindex="-1"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>Sounds <span id="sounds-tab-count" aria-hidden="true">35</span></button>
+        <button id="tab-settings" role="tab" aria-label="Modes and settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zM13 15h4v4h-4z"/></svg>Modes</button>
       </div>
       </div>
       <p id="media-warning" role="status" hidden></p>
@@ -83,6 +84,7 @@
         <p id="library-preview-status" class="helper" role="status"></p><div id="library-list" class="saved-list"></div>
       </section>
       <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="appearance-row"><label for="appearance">Appearance</label><select id="appearance"><option value="auto">Use device</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
         <div class="settings-block">
           <div class="block-head">
             <div><p class="eyebrow">QUICK-SWITCH THEMES</p><h3>Board presets</h3><p class="helper">Switch the active play screen in one tap. Nothing in your collection is deleted.</p></div>
@@ -207,7 +209,7 @@
       </dialog>
 
       <div class="parent-footer"><p><span class="privacy-dot"></span> Private to your family. Ready for little hands.</p><p><span id="offline-status" role="status">Preparing offline play…</span> · <button id="check-update" type="button" class="text-button inline-link">Check for updates</button></p></div>
-      <p class="parent-tip">Little tip: hold the gear for 3 seconds to come back here.</p>
+
     </div>
   </section>
 

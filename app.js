@@ -6,6 +6,7 @@ const MAX_BUTTONS = 12, MAX_CUSTOM = 25, MAX_EXTRA_CLIPS = 2;
 const DB_NAME = 'tiny-sounds';
 const DEFAULT_PREFS = Object.freeze({
   favorites: [],
+  appearance: 'auto',
   tapFeedback: true,
   fullScreenFlash: true,
   tapAgainToStop: true,
@@ -143,7 +144,18 @@ function persistPrefs() {
   updateOutputGain();
   return persistProfile();
 }
+const darkSystem = matchMedia('(prefers-color-scheme: dark)');
+darkSystem.addEventListener('change',applyThemePrefs);
+$('#appearance').onchange = async e => {
+  prefs.appearance=e.target.value;
+  await persistPrefs();
+};
 function applyThemePrefs() {
+  const dark = !prefs.highContrast && (prefs.appearance==='dark' || (prefs.appearance==='auto' && darkSystem.matches));
+  document.documentElement.classList.toggle('night',dark);
+  $('meta[name="theme-color"]').content = prefs.highContrast ? '#ffffff' : dark ? '#15251f' : '#f6f2e9';
+  $('#appearance').value = prefs.appearance;
+  $('#appearance').disabled = Boolean(prefs.highContrast);
   document.documentElement.classList.toggle('high-contrast', Boolean(prefs.highContrast));
   document.documentElement.classList.toggle('calm-mode', Boolean(prefs.calmMode));
 }
@@ -925,7 +937,8 @@ function showSettingsTab(name, focus = false, scroll = false) {
   }
   const counts = TinyLibrary.counts(board);
   $('#settings-heading').textContent = { play: 'On the play screen', sounds: 'All sounds', settings: 'Modes & settings' }[name];
-  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'sounds' ? `${counts.custom} / 25 saved` : 'Customizable';
+  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'sounds' ? `${counts.custom} / 25 saved` : '';
+  $('#count').hidden = name==='settings';
   $('#collection-helper').textContent = {
     play: 'Keep 12 favorites on play. Swap them whenever you like.',
     sounds: 'Recordings and saved bonus sounds share 25 spaces.',
@@ -933,7 +946,11 @@ function showSettingsTab(name, focus = false, scroll = false) {
   }[name];
   if (name === 'settings') renderSettingsPanel();
   if (focus) $('#tab-' + name).focus({ preventScroll: true });
-  if (scroll) $('#parents').scrollTop = 0;
+  if (scroll) {
+    $('#parents').scrollTop = 0;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      $('#panel-'+name).animate?.([{opacity:.6,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:165,easing:'ease-out'});
+  }
 }
 function requestDelete(item) {
   if (TinyLibrary.isLibrary(item)) return;
@@ -1225,7 +1242,15 @@ $('#save-preset-form').onsubmit = async (e) => {
   notify(`Saved preset “${name}”.`);
 };
 
-function iconButton(text, label) { const el = document.createElement('button'); el.type = 'button'; el.className = 'icon-button'; el.textContent = text; el.setAttribute('aria-label', label); return el; }
+function iconButton(text,label) {
+  const el = document.createElement('button');
+  el.type='button'; el.className='icon-button'; el.setAttribute('aria-label',label);
+  const path = {'×':'M6 6l12 12M18 6 6 18','−':'M5 12h14','←':'M20 12H4m7-7-7 7 7 7','→':'M4 12h16m-7-7 7 7-7 7',
+    '⠿':'M8 6h1m6 0h1M8 12h1m6 0h1M8 18h1m6 0h1','•••':'M5 12h1m6 0h1m6 0h1'}[text];
+  if(path) el.innerHTML='<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
+  else el.textContent=text;
+  return el;
+}
 async function commitCollection(next) {
   if (busyBoard || saving) return false; busyBoard = true;
   try { await writeBoard(next); board = next; render(); Promise.allSettled(activeItems().map(item => decodeSound(item))); return true; }
