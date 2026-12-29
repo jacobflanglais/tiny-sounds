@@ -57,11 +57,15 @@ window.TinySoundsSync = (() => {
       return {...item};
     });
   }
+  const unreadable = err => err?.name === 'NotFoundError' || err?.name === 'NotReadableError';
   async function decodeCloud(remote,local) {
     const userId=session.user.id;
     const items=validateManifest(remote.items,userId), cache=new Map();
     for(const item of local.items.filter(item=>!TinyLibrary.isLibrary(item)))for(const blob of [item.audio,item.photo].filter(Boolean)){
-      if(blob instanceof Blob)cache.set(await filePath(blob,userId),blob);
+      if(!(blob instanceof Blob))continue;
+      // Local files only save a download. A missing file must not block the account board.
+      try{cache.set(await filePath(blob,userId),blob);}
+      catch(err){if(!unreadable(err))throw err;}
     }
     async function download(info){
       if(!info)return null;if(info.builtin)return TinyLibrary.audio(info.builtin);if(cache.has(info.path))return cache.get(info.path);
@@ -82,9 +86,22 @@ window.TinySoundsSync = (() => {
   async function encodeLocal(items,remote,uploaded) {
     const userId=session.user.id;
     const known=mediaPaths(remote?.items || []), result=[];
-    async function upload(blob){
-      if(!(blob instanceof Blob)||!blob.size||blob.size>5242880)throw fail('A photo or recording is too large to sync (5 MB maximum per file).');
-      const path=await filePath(blob,userId),type=blob.type || 'audio/webm';
+    async function upload(item,field){
+      let blob=item[field],path;
+      if(!(blob instanceof Blob)||!blob.size||blob.size>5242880)throw fail('A photo or recording is empty or too large to sync (5 MB maximum per file).');
+      try{
+        path=await filePath(blob,userId);
+      }catch(err){
+        if(!unreadable(err))throw err;
+        const recovered=field==='audio' && adapter.recoverAudio?.(item);
+        if(!recovered){
+          const action=field==='audio'?'Re-record the sound':'Replace the photo';
+          throw fail(`Couldn’t read the ${field==='audio'?'recording':'photo'} for “${item.name}” on this device. ${action} or remove the button to sync.`);
+        }
+        blob=recovered;
+        path=await filePath(blob,userId);
+      }
+      const type=blob.type || 'audio/webm';
       if(session?.user.id!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
       if(!known.has(path)){
         const {error:err}=await api.storage.from(BUCKET).upload(path,blob,{contentType:type.split(';')[0],upsert:false,cacheControl:'3600'});
@@ -96,7 +113,7 @@ window.TinySoundsSync = (() => {
     TinyLibrary.assertLimits(items);
     for(const item of items){
       const library=TinyLibrary.isLibrary(item);
-      const audio=library?{builtin:item.catalogKey,version:TinyLibrary.byKey.get(item.catalogKey).version,type:'audio/mpeg'}:await upload(item.audio),photo=item.photo?await upload(item.photo):null;
+      const audio=library?{builtin:item.catalogKey,version:TinyLibrary.byKey.get(item.catalogKey).version,type:'audio/mpeg'}:await upload(item,'audio'),photo=item.photo?await upload(item,'photo'):null;
       result.push({id:item.id,name:item.name,emoji:item.emoji||'☺',color:item.color,demo:Boolean(item.demo),demoKey:item.demoKey||null,demoVersion:item.demoVersion||null,kind:library?'library':'custom',catalogKey:library?item.catalogKey:null,active:item.active!==false,audio,photo});
     }
     return result;

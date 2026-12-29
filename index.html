@@ -45,7 +45,11 @@
 
   <section id="parents" class="parent-screen" aria-label="Parent controls" hidden>
     <div class="parent-wrap">
-      <header class="parent-header"><a class="wordmark" tabindex="-1" aria-label="Tiny Sounds"><span class="logo-mark">✳</span> tiny sounds<span class="wordmark-dot">.</span></a><button id="back" class="button dark">Back to play <span aria-hidden="true">↗</span></button></header>
+      <header class="parent-header"><a class="wordmark" tabindex="-1" aria-label="Tiny Sounds"><svg class="logo-mark" viewBox="0 0 71 71" width="26" height="26" aria-hidden="true">
+        <rect width="34" height="34" rx="10" fill="#263e34"/><rect x="37" width="34" height="34" rx="10" fill="#df855b"/>
+        <rect y="37" width="34" height="34" rx="10" fill="#df855b"/><rect x="37" y="37" width="34" height="34" rx="10" fill="#263e34"/>
+        <g fill="#f6f2e9"><circle cx="17" cy="17" r="4"/><circle cx="54" cy="17" r="4"/><circle cx="17" cy="54" r="4"/><circle cx="54" cy="54" r="4"/></g>
+      </svg> tiny sounds<span class="wordmark-dot">.</span></a><button id="back" class="button dark">Back to play <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 13 3M4 3h9v9"/></svg></button></header>
       <div id="update-banner" class="update-banner" role="status" hidden>
         <span>✨ A new version of Tiny Sounds is ready.</span>
         <button id="refresh-app" type="button" class="button dark">Refresh now</button>
@@ -54,17 +58,20 @@
       <div class="settings-controls"><div class="collection-heading"><div><h2><span id="settings-heading">On the play screen</span> <span id="count"></span></h2><p id="collection-helper">Keep 12 favorites on play. Swap them whenever you like.</p></div><button id="add" class="button dark"><span aria-hidden="true">＋</span> Add a sound</button></div>
       <div class="settings-tabs" role="tablist" aria-label="Soundboard settings">
         <button id="tab-play" role="tab" aria-label="Play screen" aria-selected="true" aria-controls="panel-play" tabindex="0">Play <span id="active-tab-count" aria-hidden="true">4</span></button>
-        <button id="tab-library" role="tab" aria-label="Sound library" aria-selected="false" aria-controls="panel-library" tabindex="-1">Library <span aria-hidden="true">35</span></button>
-        <button id="tab-custom" role="tab" aria-label="Your recordings" aria-selected="false" aria-controls="panel-custom" tabindex="-1">Custom <span id="custom-tab-count" aria-hidden="true">0</span></button>
+        <button id="tab-sounds" role="tab" aria-label="Sounds" aria-selected="false" aria-controls="panel-sounds" tabindex="-1">Sounds <span id="sounds-tab-count" aria-hidden="true">35</span></button>
         <button id="tab-settings" role="tab" aria-label="Presets and settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1">Modes</button>
       </div>
       </div>
       <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div id="edit-list" class="edit-list"></div></section>
-      <section id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
-        <div class="library-tools"><label class="sr-only" for="library-search">Find a library sound</label><input id="library-search" type="search" placeholder="Find a familiar sound…" autocomplete="off"><label class="sr-only" for="library-category">Library category</label><select id="library-category"><option value="All">All sounds</option><option>Animals</option><option>Vehicles</option><option>Music</option><option>Things</option><option>Nature</option><option>Silly</option></select></div>
-        <p id="library-preview-status" class="helper" role="status">Preview a sound, then add it to play. Includes 10 bonus offline sounds.</p><div id="library-list" class="saved-list"></div>
+      <section id="panel-sounds" role="tabpanel" aria-labelledby="tab-sounds" hidden>
+        <div class="source-pills" role="group" aria-label="Sound source">
+          <button data-source="all" aria-pressed="true">All</button>
+          <button data-source="builtin" aria-pressed="false">Built-in</button>
+          <button data-source="custom" aria-pressed="false">My recordings</button>
+        </div>
+        <div class="library-tools"><label class="sr-only" for="library-search">Find a sound</label><input id="library-search" type="search" placeholder="Find a sound…" autocomplete="off"><label class="sr-only" for="library-category">Built-in sound category</label><select id="library-category"><option value="All">All categories</option><option>Animals</option><option>Vehicles</option><option>Music</option><option>Things</option><option>Nature</option><option>Silly</option></select></div>
+        <p id="library-preview-status" class="helper" role="status"></p><div id="library-list" class="saved-list"></div>
       </section>
-      <section id="panel-custom" role="tabpanel" aria-labelledby="tab-custom" hidden><p class="helper">Your photos. Your voices. Keep up to 25, and choose which ones are on play.</p><div id="custom-list" class="saved-list"></div></section>
       <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="settings-block">
           <div class="block-head">
@@ -109,7 +116,7 @@
               <p class="helper">Caps loudness across every sound (soft limiter still stays on).</p>
             </div>
             <div class="setting-control">
-              <label class="field-label" for="pref-bedtime">Bedtime auto-quiet timer <span id="bedtime-status">Off</span></label>
+              <label class="field-label" for="pref-bedtime">Bedtime session timer <span id="bedtime-status">Off</span></label>
               <select id="pref-bedtime">
                 <option value="0">Off</option>
                 <option value="5">5 minutes</option>
@@ -117,7 +124,7 @@
                 <option value="15">15 minutes</option>
                 <option value="30">30 minutes</option>
               </select>
-              <p class="helper">Softly lowers volume over the last 30 seconds and quiets playback.</p>
+              <p class="helper">One timer covers every tap. During the last 30 seconds, all sounds gradually get quieter. At zero, playback stops.</p>
             </div>
             <div class="setting-control">
               <label class="field-label" for="pref-spoken-labels">Spoken labels</label>
@@ -226,7 +233,7 @@
       </div>
       <label class="play-checkbox"><input id="editor-active" type="checkbox"> Show on the play screen</label><p id="editor-play-help" class="helper"></p>
       <p id="editor-error" class="form-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button type="button" class="button light close-editor">Cancel</button><button id="save" class="button dark" type="submit">Save button <span aria-hidden="true">↗</span></button></div>
+      <div class="dialog-actions"><button type="button" class="button light close-editor">Cancel</button><button id="save" class="button dark" type="submit">Save button <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 13 3M4 3h9v9"/></svg></button></div>
     </form>
   </dialog>
   <dialog id="swap-dialog" aria-labelledby="swap-title"><div class="dialog-heading"><div><p class="eyebrow">A LITTLE CHANGE OF SCENE</p><h2 id="swap-title">Make room for a new favorite</h2></div><button id="cancel-swap" class="icon-button" aria-label="Cancel swap">×</button></div><p id="swap-description" class="helper"></p><div id="swap-options" class="swap-options"></div><p id="swap-error" class="form-error" role="alert" hidden></p></dialog>

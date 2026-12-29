@@ -29,6 +29,8 @@ const buffers = new Map();
 let flashTimer, noticeTimer, editorSession = 0, draft = null, draftExtras = null, photoURL = null;
 let recorder = null, recorderTarget = null, stream = null, recordTimer, recordStarted = 0, recordingPending = false, photoPending = false;
 let saving = false, busyBoard = false, deleteId = null;
+const settingsTabs = ['play', 'sounds', 'settings'];
+let soundsFilter = 'all';
 let settingsTab = 'play', swapTarget = null;
 let findMode = false, findTargetId = null, findScore = 0, findTimer = null;
 let storyMode = false, storyQueue = [], storyPlaying = false;
@@ -154,6 +156,10 @@ function applyFrameStyle(img, frame) {
 const syncAdapter = {
   snapshot: () => ({ items: board, revision: boardRevision, meta: { ...syncMeta } }),
   busy: () => saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
+  recoverAudio(item) {
+    const key = savedBonusKey(item);
+    return key ? TinyLibrary.bonusAudio(key) : null;
+  },
   backup: items => storedValue('board-backup', items),
   hasBackup: async () => Boolean(await storedValue('board-backup')),
   async replace(items, meta, expected, backup) {
@@ -686,25 +692,29 @@ function photoFor(item) {
   if (!renderPhotos.has(item.id)) { const url = URL.createObjectURL(item.photo); renderPhotos.set(item.id, url); urls.push(url); }
   return renderPhotos.get(item.id);
 }
-function showSettingsTab(name, focus = false) {
+function showSettingsTab(name, focus = false, scroll = false) {
   settingsTab = name;
-  for (const key of ['play', 'library', 'custom', 'settings']) {
+  for (const key of settingsTabs) {
     const selected = key === name;
     $('#tab-' + key).setAttribute('aria-selected', String(selected));
     $('#tab-' + key).tabIndex = selected ? 0 : -1;
     $('#panel-' + key).hidden = !selected;
   }
   const counts = TinyLibrary.counts(board);
-  $('#settings-heading').textContent = { play: 'On the play screen', library: 'The sound library', custom: 'Your recordings', settings: 'Modes & settings' }[name];
-  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'library' ? '35 included' : name === 'custom' ? `${counts.custom} / 25` : 'Customizable';
+  $('#settings-heading').textContent = { play: 'On the play screen', sounds: 'All sounds', settings: 'Modes & settings' }[name];
+  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'sounds' ? `${counts.custom} / 25 saved` : 'Customizable';
   $('#collection-helper').textContent = {
     play: 'Keep 12 favorites on play. Swap them whenever you like.',
-    library: '25 classic sounds + 10 bonus offline sounds. All ready offline.',
-    custom: 'Save your family favorites here, even when the play screen is full.',
+    sounds: 'Recordings and saved bonus sounds share 25 spaces.',
     settings: 'Switch themes, play Find the sound, adjust volume, or back up your board.'
   }[name];
   if (name === 'settings') renderSettingsPanel();
-  if (focus) $('#tab-' + name).focus();
+  if (focus) $('#tab-' + name).focus({ preventScroll: true });
+  if (scroll) {
+    // The intro stays in normal flow even when the controls stick to the header.
+    const offset = $('.parent-intro').getBoundingClientRect().bottom - $('.parent-header').getBoundingClientRect().bottom;
+    if (offset < 0) $('#parents').scrollBy({ top: offset, behavior: 'instant' });
+  }
 }
 function requestDelete(item) {
   if (TinyLibrary.isLibrary(item)) return;
@@ -755,7 +765,7 @@ function render() {
     const thumb = document.createElement('span'); thumb.className = 'card-thumb'; thumb.append(visual(item, url));
     const title = document.createElement('span'); title.className = 'card-title'; title.textContent = item.name;
     const detail = document.createElement('span'); detail.className = 'card-detail';
-    const metaParts = [TinyLibrary.isLibrary(item) ? 'Sound library' : 'Custom'];
+    const metaParts = [TinyLibrary.isLibrary(item) || savedBonusKey(item) ? 'Built-in' : 'My recordings'];
     if (extrasCount > 0) metaParts.push(`${1 + extrasCount} clips`);
     if (extrasFor(item).spokenLabel) metaParts.push('Label');
     detail.textContent = metaParts.join(' · ');
@@ -766,8 +776,14 @@ function render() {
     up.disabled = index === 0; down.disabled = index === active.length - 1; up.onclick = () => reorder(item.id, index - 1); down.onclick = () => reorder(item.id, index + 1); move.append(up, down);
     const remove = iconButton('−', `Remove ${item.name} from play`); remove.onclick = () => togglePlay(item.id); controls.append(handle, move, remove); card.append(controls); list.append(card);
   });
-  if (!active.length) { const empty = document.createElement('p'); empty.className = 'empty-play'; empty.innerHTML = '<span aria-hidden="true">✳</span>Hold the gear to choose sounds for play.'; grid.append(empty); list.textContent = 'Choose favorites from Sound library or Your recordings.'; }
-  $('#active-tab-count').textContent = active.length; $('#custom-tab-count').textContent = customItems().length;
+  if (!active.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-play';
+    empty.append($('.wordmark .logo-mark').cloneNode(true), 'Hold the gear to choose sounds for play.');
+    grid.append(empty);
+    list.textContent = 'Choose favorites from Sounds.';
+  }
+  $('#active-tab-count').textContent = active.length;
   $('#add').disabled = !storageOK || customItems().length >= MAX_CUSTOM; $('#add').title = customItems().length >= MAX_CUSTOM ? 'Your 25 custom sound spaces are full. Remove a recording to add another.' : '';
   renderSavedCollections(); showSettingsTab(settingsTab);
   const keep = new Set(active.map(item => item.id)); keep.add('preview');
@@ -787,8 +803,6 @@ function savedCard(item, library) {
   card.append(preview, title, subtitle, toggle, actions); return card;
 }
 function bonusCard(def) {
-  const existing = board.find(item => !TinyLibrary.isLibrary(item) && (extrasFor(item).bonusKey === def.key || (item.name === def.name && item.emoji === def.emoji && !item.photo)));
-  if (existing) return savedCard(existing, false);
   const card = document.createElement('article'); card.className = 'saved-card'; card.style.setProperty('--tile-color', def.color);
   const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${def.name}`);
   const emoji = document.createElement('span'); emoji.className = 'tile-emoji'; emoji.textContent = def.emoji; preview.append(emoji);
@@ -813,23 +827,40 @@ function bonusCard(def) {
   card.append(preview, title, subtitle, toggle);
   return card;
 }
+function savedBonusKey(item) {
+  // Synced boards can lack local extras. Never identify a recording by name alone.
+  const key = extrasFor(item).bonusKey;
+  const def = TinyLibrary.bonusByKey.get(key) || TinyLibrary.bonusDefinitions.find(d => d.name === item.name && d.emoji === item.emoji);
+  if (!def || item.audio?.type !== 'audio/mpeg') return null;
+  return item.audio.size === TinyLibrary.bonusAudio(def.key).size ? def.key : null;
+}
 function renderSavedCollections() {
-  const list = $('#library-list'), custom = $('#custom-list'); list.replaceChildren(); custom.replaceChildren();
-  const query = $('#library-search').value.trim().toLowerCase(), category = $('#library-category').value;
-  for (const definition of TinyLibrary.definitions) {
-    if (query && !definition.name.toLowerCase().includes(query)) continue;
-    if (category !== 'All' && definition.category !== category) continue;
-    const item = board.find(i => TinyLibrary.isLibrary(i) && i.catalogKey === definition.key);
-    if (item) list.append(savedCard(item, true));
+  const list = $('#library-list'), categoryInput = $('#library-category');
+  list.replaceChildren();
+  const query = $('#library-search').value.trim().toLowerCase();
+  categoryInput.hidden = soundsFilter === 'custom';
+  const category = categoryInput.hidden ? 'All' : categoryInput.value;
+  const matches = name => name.toLowerCase().includes(query);
+  const bonuses = new Map(), recordings = [];
+  for (const item of customItems()) {
+    const key = savedBonusKey(item);
+    if (key && !bonuses.has(key)) bonuses.set(key, item);
+    else recordings.push(item);
   }
-  for (const def of TinyLibrary.bonusDefinitions) {
-    if (query && !def.name.toLowerCase().includes(query)) continue;
-    if (category !== 'All' && def.category !== category) continue;
-    list.append(bonusCard(def));
+  $('#sounds-tab-count').textContent = TinyLibrary.definitions.length + TinyLibrary.bonusDefinitions.length + recordings.length;
+  if (soundsFilter !== 'builtin' && category === 'All') {
+    for (const item of recordings) if (matches(item.name)) list.append(savedCard(item, false));
   }
-  if (!list.childElementCount) list.textContent = 'No familiar sounds found. Try another name or category.';
-  for (const item of customItems()) custom.append(savedCard(item, false));
-  if (!custom.childElementCount) custom.textContent = 'Your family sounds will live here. Add a photo or emoji and a recording to get started.';
+  if (soundsFilter !== 'custom') {
+    for (const def of [...TinyLibrary.definitions, ...TinyLibrary.bonusDefinitions]) {
+      if (category !== 'All' && category !== def.category) continue;
+      const item = def.bonus ? bonuses.get(def.key) : board.find(i => i.catalogKey === def.key);
+      if (!matches(def.name) && !(item && matches(item.name))) continue;
+      list.append(item ? savedCard(item, !def.bonus) : bonusCard(def));
+    }
+  }
+  $('#library-preview-status').textContent = list.childElementCount ? 'Tap a picture to preview a sound.' :
+    soundsFilter === 'custom' && !recordings.length ? 'Choose “Add a sound” to make your first recording.' : 'No sounds found. Try another search or filter.';
 }
 function renderSettingsPanel() {
   $('#pref-tap-feedback').checked = Boolean(prefs.tapFeedback);
@@ -887,7 +918,7 @@ async function applyPreset(preset) {
     }
     let addedBonus = false;
     for (const bkey of (preset.bonusKeys || [])) {
-      const existing = working.find(i => !TinyLibrary.isLibrary(i) && extrasFor(i).bonusKey === bkey);
+      const existing = working.find(i => !TinyLibrary.isLibrary(i) && savedBonusKey(i) === bkey);
       if (existing) { targetIds.push(existing.id); continue; }
       if (targetIds.length < MAX_BUTTONS && working.filter(i => !TinyLibrary.isLibrary(i)).length < MAX_CUSTOM) {
         const def = TinyLibrary.bonusByKey.get(bkey);
@@ -1126,15 +1157,22 @@ $('#gear').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'E
 $('#gear').addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancelHold(); });
 $('#gear').addEventListener('contextmenu', e => e.preventDefault());
 $('#back').onclick = () => { $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false; stopSound(); $('#gear').focus(); if (findMode) nextFindRound(500); };
-$('#add').onclick = () => { showSettingsTab('custom'); openEditor(); };
-for (const [index, key] of ['play', 'library', 'custom', 'settings'].entries()) {
-  $('#tab-' + key).onclick = () => showSettingsTab(key);
+$('#add').onclick = () => { showSettingsTab(settingsTab, false, true); openEditor(); };
+for (const pill of document.querySelectorAll('.source-pills button')) {
+  pill.onclick = () => {
+    soundsFilter = pill.dataset.source;
+    for (const button of pill.parentElement.children) button.setAttribute('aria-pressed', String(button === pill));
+    renderSavedCollections();
+  };
+}
+for (const [index, key] of settingsTabs.entries()) {
+  $('#tab-' + key).onclick = () => showSettingsTab(key, false, true);
   $('#tab-' + key).onkeydown = e => {
-    const keys = ['play', 'library', 'custom', 'settings']; let next;
-    if (e.key === 'ArrowRight') next = (index + 1) % 4;
-    if (e.key === 'ArrowLeft') next = (index + 3) % 4;
-    if (e.key === 'Home') next = 0; if (e.key === 'End') next = 3;
-    if (next !== undefined) { e.preventDefault(); showSettingsTab(keys[next], true); }
+    const keys = settingsTabs; let next;
+    if (e.key === 'ArrowRight') next = (index + 1) % keys.length;
+    if (e.key === 'ArrowLeft') next = (index + keys.length - 1) % keys.length;
+    if (e.key === 'Home') next = 0; if (e.key === 'End') next = keys.length - 1;
+    if (next !== undefined) { e.preventDefault(); showSettingsTab(keys[next], true, true); }
   };
 }
 $('#library-search').oninput = renderSavedCollections; $('#library-category').onchange = renderSavedCollections;
@@ -1399,7 +1437,7 @@ async function beginRecording(target) {
         const buf = await decodeBlob(blob);
         if (session !== editorSession) return;
         if (doneTarget === 'main') {
-          draft.audio = blob; draft.demo = false; draftExtras.trimStart = 0; draftExtras.trimEnd = 1;
+          draft.audio = blob; draftExtras.bonusKey = null; draft.demo = false; draftExtras.trimStart = 0; draftExtras.trimEnd = 1;
           currentWaveformBuffer = buf; $('#preview').hidden = false; $('#audio-tools').hidden = false;
           $('#trim-start').value = 0; $('#trim-end').value = 1; drawWaveform();
           $('#record-help').textContent = 'Sounds good? Trim, preview, or record again.';
