@@ -69,6 +69,7 @@ const BoardSync = (() => {
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs) ||
         !Array.isArray(customPresets) || customPresets.some(p=>typeof p?.name!=='string' || !Array.isArray(p.ids) ||
         new Set(p.ids).size!==p.ids.length || p.ids.some(id=>typeof id!=='string'))) invalid();
+    if (prefs.players !== undefined && !Players.valid(prefs)) invalid();
     if (prefs.favorites !== undefined && (!Array.isArray(prefs.favorites) || prefs.favorites.some(key=>typeof key!=='string'))) invalid();
     if (prefs.maxVolume !== undefined && !(Number.isFinite(prefs.maxVolume) && prefs.maxVolume>=0.15 && prefs.maxVolume<=0.85)) invalid();
     for (const ex of Object.values(itemExtras)) {

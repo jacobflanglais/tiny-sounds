@@ -72,3 +72,36 @@
 }
 @keyframes dialog-enter{from{opacity:.3;transform:translateY(8px)}}
 @media print{html.night{color-scheme:light;--paper:white;--ink:#182820}}
+.profile-row{margin:0 0 6px;flex-wrap:nowrap}
+#choose-player{min-width:0;max-width:60%;padding:10px 14px}
+#player-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#players input:not([type=checkbox]){width:100%;margin-bottom:12px}
+#players form{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+.player-choice{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:6px 0}
+.player-choice .button{overflow-wrap:anywhere;white-space:normal}
+#player-error{color:var(--accent)}
+#parents #theme{font-size:14px}
+#parents .board-actions{justify-content:space-between}
+html[data-theme=farm]{--tint:#90bd58;--sky:#eef2db}
+html[data-theme=ocean]{--tint:#4cbad2;--sky:#d7eff5}
+html[data-theme=dino]{--tint:#5aba86;--sky:#e7f0c7}
+html[data-theme=road]{--tint:#ffb74c;--sky:#e4e9f4}
+html[data-theme=family]{--tint:#ef949e;--sky:#ffeae2}
+html:not(.night) #play{background:var(--sky,var(--paper))}
+html:not(.night) .sound-tile{background-color:color-mix(in srgb,var(--tile-color) 74%,var(--tint,var(--tile-color)))}
+html[data-theme=dino] .sound-tile{border-radius:15% 30px}
+html[data-theme=ocean] .sound-tile{border-radius:40px}
+html[data-theme=road] .sound-tile{border:3px dashed #253a472e}
+html[data-theme=family] .sound-tile{box-shadow:inset 0 0 0 5px #ffffff63}
+html[data-theme=farm] .sound-tile{background-image:linear-gradient(160deg,#ffffff47,transparent 60%)}
+html.bedtime #play{background:#0e1820;--ink:#cedad5;--muted:#aabbba}
+html.bedtime #play .sound-tile,html.bedtime .find-bar{background:#21333b;color:#cedad5;border-color:#34505a;box-shadow:none}
+html.bedtime .tile-emoji{filter:brightness(.68)}
+html.bedtime #gear{background:#1f323d;color:#b6c8cb}
+.night .button.dark{background:#cfe8d6;color:#14281d}
+.night .button.dark:hover{background:#e3f2e5}
+#parents .preset-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:9px}
+#parents .preset-card{padding:12px;background:var(--paper);overflow-wrap:anywhere;border-color:var(--line)}
+#parents .preset-card:hover{border-color:var(--ink)}
+#parents .preset-grid .preset-desc{font-size:12px}
+#parents .settings-block{padding:clamp(14px,3vw,24px)}

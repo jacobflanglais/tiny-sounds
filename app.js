@@ -5,6 +5,7 @@ const COLORS = ['#e1e9c9', '#edd9ca', '#f1e5b8', '#cbdde4', '#e2d6e8', '#d6e5dc'
 const MAX_BUTTONS = 12, MAX_CUSTOM = 25, MAX_EXTRA_CLIPS = 2;
 const DB_NAME = 'tiny-sounds';
 const DEFAULT_PREFS = Object.freeze({
+  playerId:'home',playerName:'Home',players:[],toddler:false,theme:'classic',difficulty:'auto',
   favorites: [],
   appearance: 'auto',
   tapFeedback: true,
@@ -196,7 +197,7 @@ function applyFrameStyle(img, frame) {
 
 const syncAdapter = {
   snapshot: () => ({ ...profile(), items: board, revision: boardRevision, meta: { ...syncMeta } }),
-  busy: () => pendingWrites || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
+  busy: () => pendingWrites || $('#players').open || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
   recoverAudio(item) {
     const key = extrasFor(item).bonusKey;
     return key && TinyLibrary.bonusByKey.has(key) && (!item.audio?.size || savedBonusKey(item) === key) ? TinyLibrary.bonusAudio(key) : null;
@@ -270,7 +271,7 @@ const upgradeDemoSounds = items => TinyLibrary.normalize(items);
 
 function targetOutputGain() {
   const cap = Number(prefs.maxVolume) || 0.65;
-  const calmCap = prefs.calmMode ? Math.min(cap, 0.42) : cap;
+  const calmCap = findMode==='bedtime' ? Math.min(cap,.3) : prefs.calmMode ? Math.min(cap, 0.42) : cap;
   if (bedtimeEndsAt > 0) {
     const remainingMs = bedtimeEndsAt - Date.now();
     if (remainingMs <= 0) return 0;
@@ -569,7 +570,7 @@ $('#wake-option').hidden = !navigator.wakeLock;
 $('#haptic-option').hidden = !navigator.vibrate;
 async function updateWakeLock() {
   if (!navigator.wakeLock || wakePending) return;
-  if (!awake.checked || bedtimeEndsAt || document.hidden || !$('#parents').hidden || (!findMode && !activeItems().length)) {
+  if (!awake.checked || findMode==='bedtime' || bedtimeEndsAt || document.hidden || !$('#parents').hidden || (!findMode && !activeItems().length)) {
     await wakeLock?.release().catch(()=>{});
     wakeLock = null;
     return;
@@ -620,7 +621,7 @@ $('#shuffle').onclick = async () => {
     const j = Math.floor(Math.random()*(i+1));
     [pool[i],pool[j]]=[pool[j],pool[i]];
   }
-  const count = activeItems().length || 4;
+  const count = Math.min(playLimit(),activeItems().length || 4);
   if (await commitCollection(pool.map((item,i)=>({...item,active:i<count})))) {
     beforeShuffle = {previous, shuffled:board};
     $('#undo-shuffle').hidden=false;
@@ -639,7 +640,7 @@ function layoutGrid(grid,count) {
   return index => 12 / (index < (rows-1)*columns ? columns : count-(rows-1)*columns);
 }
 function animateTileTap(tile, event) {
-  if (!prefs.tapFeedback || !tile || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (findMode==='bedtime' || !prefs.tapFeedback || !tile || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   tile.classList.remove('just-tapped');
   void tile.offsetWidth;
   tile.classList.add('just-tapped');
@@ -687,8 +688,7 @@ const gameHelp = {
   band:'Layer drum, piano, guitar and bell sounds. Tap again to stop a sound.'
 };
 $('#activity').onchange = e => { $('#activity-help').textContent = gameHelp[e.target.value]; };
-function startFindGame() {
-  const mode = $('#activity').value;
+function startFindGame(mode = $('#activity').value) {
   let items = activeItems();
   if (mode === 'animals') {
     items = board.filter(i=>TinyLibrary.byKey.get(i.catalogKey)?.category==='Animals');
@@ -698,6 +698,7 @@ function startFindGame() {
     }
     items = items.slice(0,6);
   }
+  if (mode === 'bedtime') items = ['rain','water','owl','piano'].map(key=>board.find(i=>i.catalogKey===key)).filter(Boolean);
   if (mode === 'family') items = customItems().filter(i=>i.photo && i.audio).slice(0,12);
   if (mode === 'band') items = ['drum','piano','guitar','bell'].map(key=>board.find(i=>i.catalogKey===key)).filter(Boolean);
   if (items.length < (mode==='words' ? 1 : 2)) {
@@ -709,19 +710,22 @@ function startFindGame() {
   audioEngine().resume().catch(()=>{});
   gameItems=items; findMode=mode; findScore=0; findTargetId=null; pattern=[];
   $('#find-bar').hidden=false;
-  const free = mode==='words' || mode==='band';
+  const free = mode==='words' || mode==='band' || mode==='bedtime';
+  document.documentElement.classList.toggle('bedtime',mode==='bedtime');
+  updateOutputGain();
   repeatButton.hidden=free;
   $('#find-score').hidden=free;
   $('#find-score').textContent='⭐ 0';
   $('#parents').hidden=true; $('#gear').hidden=false; $('#play').inert=false;
   render();
-  if (free) gamePrompt.textContent = mode==='words' ? 'Tap a picture to hear its name' : 'Tap to layer sounds';
+  if (free) gamePrompt.textContent = mode==='bedtime' ? 'Bedtime' : mode==='words' ? 'Tap a picture to hear its name' : 'Tap to layer sounds';
   else nextFindRound(350);
 }
 function stopFindGame() {
   clearTimeout(findTimer);
   roundToken++; accepting=false; findMode=false; findTargetId=null; gameItems=[];
   $('#find-bar').hidden=true;
+  document.documentElement.classList.remove('bedtime'); updateOutputGain();
   stopSound();
   render();
 }
@@ -768,6 +772,7 @@ async function repeatRound() {
   accepting=true; repeatButton.disabled=false;
 }
 async function handleFindTap(item,tile,url) {
+  if (findMode==='bedtime') { playSound(item,{fromTile:true,forceMain:true,skipLabels:true}); return; }
   if (findMode==='band') {
     if (isTilePlaying(item.id)) stopTileSound(item.id);
     else playSound(item,{keepOthers:true,skipLabels:true,forceMain:true});
@@ -807,7 +812,8 @@ async function handleFindTap(item,tile,url) {
   nextFindRound(1500);
 }
 repeatButton.onclick=repeatRound;
-$('#toggle-find').onclick=startFindGame;
+$('#toggle-find').onclick=()=>startFindGame();
+$('#bedtime-play').onclick=()=>startFindGame('bedtime');
 document.addEventListener('visibilitychange',()=>{
   if (!findMode) return;
   if (document.hidden) { roundToken++; clearTimeout(findTimer); accepting=false; }
@@ -937,10 +943,10 @@ function showSettingsTab(name, focus = false, scroll = false) {
   }
   const counts = TinyLibrary.counts(board);
   $('#settings-heading').textContent = { play: 'On the play screen', sounds: 'All sounds', settings: 'Modes & settings' }[name];
-  $('#count').textContent = name === 'play' ? `${counts.active} / 12` : name === 'sounds' ? `${counts.custom} / 25 saved` : '';
+  $('#count').textContent = name === 'play' ? `${counts.active} / ${playLimit()}` : name === 'sounds' ? `${counts.custom} / 25 saved` : '';
   $('#count').hidden = name==='settings';
   $('#collection-helper').textContent = {
-    play: 'Keep 12 favorites on play. Swap them whenever you like.',
+    play: prefs.toddler ? 'Toddler mode · up to six large tiles.' : 'Choose up to 12 sounds. Drag to reorder.',
     sounds: 'Recordings and saved bonus sounds share 25 spaces.',
     settings: 'Switch themes, play Find the sound, adjust volume, or back up your board.'
   }[name];
@@ -954,10 +960,83 @@ function showSettingsTab(name, focus = false, scroll = false) {
 }
 function requestDelete(item) {
   if (TinyLibrary.isLibrary(item)) return;
-  deleteId = item.id; $('#delete-description').textContent = `Delete “${item.name}” from your collection and synced devices?`;
+  deleteId = item.id; $('#delete-description').textContent = `Delete “${item.name}” for all players and synced devices?`;
   $('#delete-error').hidden = true; $('#delete-dialog').showModal(); $('#keep').focus();
 }
+function playLimit() { return prefs.toddler ? 6 : MAX_BUTTONS; }
+function playerControls() {
+  $('#player-name').textContent=prefs.playerName;
+  $('#theme').value=prefs.theme;
+  document.documentElement.dataset.theme=prefs.theme;
+}
+function editPlayers() {
+  const host=$('#player-list');
+  host.replaceChildren();
+  for (const target of prefs.players) {
+    const row=document.createElement('div'); row.className='player-choice';
+    const button=document.createElement('button'); button.className='button light';
+    button.textContent=target.settings.playerName;
+    button.onclick=()=>savePlayer(Players.switchTo(board,prefs,target));
+    const remove=iconButton('×','Remove '+target.settings.playerName);
+    remove.onclick=()=>{
+      if(confirm('Remove this profile and its board? All sounds stay in the family collection.'))
+        savePlayer({board,prefs:{...prefs,players:prefs.players.filter(p=>p!==target)}});
+    };
+    row.append(button,remove); host.append(row);
+  }
+  $('#nickname').value=prefs.playerName;
+  $('#toddler').checked=!!prefs.toddler;
+  $('#new-player').hidden=prefs.players.length>=7;
+  $('#player-error').textContent='';
+  $('#players').showModal();
+}
+async function savePlayer(next) {
+  if(busyBoard || saving || pendingWrites) return;
+  busyBoard=true;
+  try {
+    const data={...profile(),prefs:next.prefs};
+    await writeBoard(next.board,{profile:data,backup:true});
+    board=next.board; applyProfile(data); stopSound(); clipCursors.clear();
+    setBedtimeTimer(0); $('#pref-bedtime').value='0';
+    $('#players').close(); render();
+  } catch(err) { $('#player-error').textContent=storageMessage(err); }
+  finally { busyBoard=false; }
+}
+$('#choose-player').onclick=editPlayers;
+$('#close-players').onclick=()=>$('#players').close();
+function uniqueName(input,current) {
+  const name=input.value.trim();
+  if(!name || [prefs,...prefs.players.map(p=>p.settings)].some(p=>p.playerId!==current && p.playerName.toLowerCase()===name.toLowerCase())) {
+    $('#player-error').textContent='Choose a different nickname for each player.';
+    return null;
+  }
+  return name;
+}
+$('#change-player').onsubmit=e=>{
+  e.preventDefault();
+  const playerName=uniqueName($('#nickname'),prefs.playerId);
+  if(!playerName) return;
+  const toddler=$('#toddler').checked;
+  const next={...prefs,playerName,toddler};
+  if(toddler && !prefs.toddler) Object.assign(next,{chordMode:false,fullScreenFlash:false,maxVolume:Math.min(.45,prefs.maxVolume),difficulty:'easy'});
+  savePlayer({prefs:next,board:Players.select(board,activeItems().map(i=>i.id),toddler?6:12)});
+};
+$('#new-player').onsubmit=e=>{
+  e.preventDefault();
+  const playerName=uniqueName($('#new-name'));
+  if(!playerName || prefs.players.length>=7) return;
+  const {players,...settings}=DEFAULT_PREFS;
+  Object.assign(settings,{playerName,playerId:crypto.randomUUID(),appearance:prefs.appearance});
+  const ids=['puppy','kitty','duck','car'].map(key=>board.find(i=>i.catalogKey===key)?.id);
+  savePlayer(Players.switchTo(board,prefs,{settings,ids}));
+  $('#new-name').value='';
+};
+$('#theme').onchange=async e=>{
+  prefs.theme=e.target.value;
+  if(await persistProfile()) playerControls();
+};
 function render() {
+  playerControls();
   urls.forEach(url => URL.revokeObjectURL(url)); urls = []; renderPhotos.clear();
   applyThemePrefs();
   const grid = $('#grid'), list = $('#edit-list'), active = findMode ? gameItems : activeItems(); grid.replaceChildren(); list.replaceChildren();
@@ -989,7 +1068,7 @@ function render() {
       tile.append(dots);
     }
     const triggerTap = (event) => {
-      if (haptic.checked && !prefs.calmMode) navigator.vibrate?.(12);
+      if (haptic.checked && !prefs.calmMode && findMode!=='bedtime') navigator.vibrate?.(12);
       animateTileTap(tile, event);
       if (findMode) { handleFindTap(item, tile, url); return; }
       if (storyMode) { handleStoryTap(item); return; }
@@ -1089,7 +1168,7 @@ function bonusCard(def) {
     if (customItems().length >= MAX_CUSTOM) { notify('Your 25 custom sound spaces are full. Delete a recording to add this bonus sound.'); return; }
     const item = TinyLibrary.createBonus(def.key, false);
     itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: def.key };
-    const shouldActivate = activeItems().length < MAX_BUTTONS;
+    const shouldActivate = activeItems().length < playLimit();
     if (shouldActivate) item.active = true;
     const ok = await commitCollection([...board, item]);
     if (ok) {
@@ -1186,7 +1265,7 @@ async function applyPreset(preset) {
   let working = [...board];
   let targetIds = [];
   if (preset.familyOnly) {
-    targetIds = working.filter(item => !TinyLibrary.isLibrary(item) && item.photo).slice(0, MAX_BUTTONS).map(i => i.id);
+    targetIds = working.filter(item => !TinyLibrary.isLibrary(item) && item.photo).slice(0, playLimit()).map(i => i.id);
     if (!targetIds.length) { notify('Add a custom sound with a photo first to use Family Faces.'); return; }
   } else {
     for (const key of (preset.keys || [])) {
@@ -1197,7 +1276,7 @@ async function applyPreset(preset) {
     for (const bkey of (preset.bonusKeys || [])) {
       const existing = working.find(i => !TinyLibrary.isLibrary(i) && savedBonusKey(i) === bkey);
       if (existing) { targetIds.push(existing.id); continue; }
-      if (targetIds.length < MAX_BUTTONS && working.filter(i => !TinyLibrary.isLibrary(i)).length < MAX_CUSTOM) {
+      if (targetIds.length < playLimit() && working.filter(i => !TinyLibrary.isLibrary(i)).length < MAX_CUSTOM) {
         const def = TinyLibrary.bonusByKey.get(bkey);
         if (def) {
           const item = TinyLibrary.createBonus(bkey, false);
@@ -1208,9 +1287,9 @@ async function applyPreset(preset) {
     }
 
   }
-  const activeSet = new Set(targetIds.slice(0, MAX_BUTTONS));
+  const activeSet = new Set(targetIds.slice(0, playLimit()));
   const ordered = [];
-  for (const id of targetIds.slice(0, MAX_BUTTONS)) {
+  for (const id of targetIds.slice(0, playLimit())) {
     const it = working.find(x => x.id === id);
     if (it) ordered.push({ ...it, active: true });
   }
@@ -1220,7 +1299,7 @@ async function applyPreset(preset) {
 }
 async function applyCustomPreset(preset) {
   if (busyBoard || saving) return;
-  const ids = (preset.ids || []).filter(id => board.some(item => item.id === id)).slice(0, MAX_BUTTONS);
+  const ids = (preset.ids || []).filter(id => board.some(item => item.id === id)).slice(0, playLimit());
   if (!ids.length) { notify('None of the sounds in this preset exist on your board anymore.'); return; }
   const set = new Set(ids);
   const next = [
@@ -1263,7 +1342,7 @@ async function reorder(id, target) {
 async function togglePlay(id) {
   if (busyBoard || saving) return; const item = board.find(item => item.id === id); if (!item) return;
   if (item.active !== false) { await commitCollection(board.map(old => old.id === id ? { ...old, active: false } : old)); return; }
-  if (activeItems().length >= MAX_BUTTONS) { openSwap(item); return; }
+  if (activeItems().length >= playLimit()) { openSwap(item); return; }
   await commitCollection([...board.filter(old => old.id !== id), { ...item, active: true }]);
 }
 function openSwap(item) {
@@ -1715,13 +1794,13 @@ $('#clear-label-clip').onclick = () => { if (draftExtras) { draftExtras.spokenLa
 
 function openEditor(item) {
   editorSession++;
-  draft = item ? { ...item } : { id: crypto.randomUUID(), name: '', emoji: '☺', color: COLORS[board.length % COLORS.length], photo: null, audio: null, demo: false, kind: 'custom', catalogKey: null, active: activeItems().length < MAX_BUTTONS };
+  draft = item ? { ...item } : { id: crypto.randomUUID(), name: '', emoji: '☺', color: COLORS[board.length % COLORS.length], photo: null, audio: null, demo: false, kind: 'custom', catalogKey: null, active: activeItems().length < playLimit() };
   draftExtras = cloneExtras(item ? itemExtras[item.id] : {});
   $('#editor-title').textContent = item ? 'A little update' : 'Add a sound'; $('#name').value = draft.name;
   $('#photo-file').value = ''; $('#camera-file').value = ''; $('#record-label').textContent = 'Record sound'; $('#record-time').textContent = 'Up to 15 seconds';
   $('#record').classList.remove('recording'); $('#record').disabled = false; $('#preview').hidden = !draft.audio;
   $('#record-help').textContent = 'A woof, a hello, a little giggle. Make it yours.'; $('#save').disabled = false;
-  $('#editor-active').checked = draft.active !== false; $('#editor-active').disabled = activeItems().length >= MAX_BUTTONS && draft.active === false;
+  $('#editor-active').checked = draft.active !== false; $('#editor-active').disabled = activeItems().length >= playLimit() && draft.active === false;
   $('#editor-play-help').textContent = $('#editor-active').disabled ? 'The play screen is full. Save it here, then choose a sound to swap out.' : TinyLibrary.isLibrary(draft) ? 'Color, trim, extra clips & spoken label save right on this library sound. Changing name/photo/main sound saves a custom copy.' : 'Saved sounds can be swapped onto play whenever you like.';
   editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI();
   takes=[]; takeIndex=-1; takeNumber=0; currentWaveformBuffer=null;
@@ -1866,7 +1945,7 @@ $('#editor-form').onsubmit = async event => {
     item.emoji = original.emoji;
   }
   const next = personalized ? board.flatMap(old => old.id === original.id ? [{ ...old, active: false }, item] : [old]) : original ? board.map(old => old.id === item.id ? item : old) : [...board, item];
-  if (next.filter(i => i.active !== false).length > MAX_BUTTONS) { editorError('The play screen has 12 sounds. Save this one with Show on the play screen unchecked, then swap it in.'); return; }
+  if (next.filter(i => i.active !== false).length > playLimit()) { editorError('The play screen is full. Save this one with Show on the play screen unchecked, then swap it in.'); return; }
   saving = true; $('#save').disabled = true;
   try {
     const extra = cloneExtras(draftExtras);

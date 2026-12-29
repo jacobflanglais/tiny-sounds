@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v23">
+  <meta name="app-version" content="v24">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -19,6 +19,7 @@
   <script src="./catalog.js" defer></script>
   <script src="./vendor/supabase.js" defer></script>
   <script src="./sync-config.js" defer></script>
+  <script src="./profiles.js" defer></script>
   <script src="./board-sync.js" defer></script>
   <script src="./sync.js" defer></script>
   <script src="./clip-tools.js" defer></script>
@@ -69,7 +70,10 @@
       </div>
       </div>
       <p id="media-warning" role="status" hidden></p>
-      <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div class="board-actions">
+      <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div class="profile-row">
+        <button id="choose-player" class="button light" aria-haspopup="dialog"><span id="player-name">Home</span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <select id="theme" aria-label="Board theme"><option value="classic">Classic</option><option value="farm">Farm</option><option value="ocean">Ocean</option><option value="dino">Dinosaurs</option><option value="road">Vehicles</option><option value="family">Family</option></select>
+      </div><div class="board-actions">
         <button id="shuffle" class="button light">Shuffle sounds</button>
         <button id="undo-shuffle" class="text-button" hidden>Undo shuffle</button>
         <button id="recent" class="text-button" aria-haspopup="dialog">Recently played</button>
@@ -115,6 +119,10 @@
               <p class="helper">Hold the gear for 3 seconds to finish. Your board stays the same.</p>
             </div>
             <button id="toggle-find" type="button" class="button dark">Start activity</button>
+          </div>
+          <div class="find-launch bedtime-launch">
+            <div><strong>Bedtime play</strong><p class="helper">Four gentle sounds, a dim screen and quieter taps. Choose a timer below first if you like. Hold the gear to return.</p></div>
+            <button id="bedtime-play" class="button dark">Start bedtime</button>
           </div>
           <div class="find-launch story-launch">
             <div><strong>Story / phrase builder</strong><p class="helper">Tap 2–3 tiles to line them up, then hit Play to hear them in sequence like a mini-story.</p></div>
@@ -178,6 +186,24 @@
           <p id="backup-status" class="helper" role="status"></p>
         </div>
       </section>
+      <dialog id="players" aria-labelledby="players-title">
+        <div class="dialog-heading"><h2 id="players-title">Players</h2><button id="close-players" class="icon-button" aria-label="Close players">×</button></div>
+        <p class="helper">Each player has their own tiles, favorites and settings. Editing or deleting a sound changes it for everyone. Use nicknames, especially when syncing.</p>
+        <div id="player-list"></div>
+        <form id="change-player">
+          <label class="field-label" for="nickname">Current player</label>
+          <input id="nickname" required maxlength="18" autocomplete="off">
+          <label class="play-checkbox"><input id="toddler" type="checkbox">Toddler mode</label>
+          <p class="helper">Choose two to six large tiles. Switching on keeps the first six, starts with easy games and lowers volume. Other sounds stay in Sounds.</p>
+          <button class="button dark">Save player</button>
+        </form>
+        <form id="new-player">
+          <label class="field-label" for="new-name">Add a player with four starter tiles</label>
+          <input id="new-name" placeholder="Nickname" maxlength="18" required autocomplete="off">
+          <button class="button light">Create and switch</button>
+        </form>
+        <p role="alert" id="player-error"></p>
+      </dialog>
       <dialog id="recent-dialog" aria-labelledby="recent-title">
         <div class="dialog-heading"><h2 id="recent-title">Recently played</h2><button id="close-recent" class="icon-button" aria-label="Close history">×</button></div>
         <p class="helper">Last 50 play taps, newest first. Only saved on this device.</p>
