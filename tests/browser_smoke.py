@@ -75,7 +75,25 @@ def native(page, url):
     page.click('#open-privacy')
     page.locator('#credits', has_text='synthesized animal').wait_for(state='attached')
     assert page.evaluate('!window.supabase && !document.querySelector("#check-update")')
-    print('Packaged UI, parental challenge, backups panel and credits passed')
+    page.click('#close-privacy')
+    page.click('#back')
+    # Simulate the Capacitor promise separately from the legacy HTML fallback.
+    page.evaluate('''() => {
+        window.Capacitor = {Plugins: {ParentGate: {check: async () => ({approved: false})}}};
+    }''')
+    page.locator('#gear').press('Enter', delay=3200)
+    assert page.is_hidden('#parents') and page.is_hidden('#gate')
+    page.evaluate('''async () => {
+        window.Capacitor.Plugins.ParentGate.check = async () => ({approved: 'false'});
+        await requestParentAccess();
+    }''')
+    assert page.is_hidden('#parents')
+    page.evaluate('''async () => {
+        window.Capacitor.Plugins.ParentGate.check = async () => ({approved: true});
+        await requestParentAccess();
+    }''')
+    assert page.is_visible('#parents') and page.is_hidden('#gate')
+    print('Packaged UI, parental challenge, native bridge mock, backups panel and credits passed')
 
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:

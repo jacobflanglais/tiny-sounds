@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v27.2">
+  <meta name="app-version" content="v27.3">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -55,7 +55,7 @@
     <form id="gate-form">
       <div class="dialog-heading"><h2 id="gate-title" tabindex="-1" autofocus>For grown-ups</h2><button type="button" class="icon-button" id="cancel-gate" aria-label="Return to play">×</button></div>
       <label id="gate-question" for="answer"></label>
-      <input id="answer" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="2" pattern="[0-9]{2}" placeholder="Your answer" required>
+      <input id="answer" type="tel" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="2" pattern="[0-9]{2}" placeholder="Your answer" required>
       <p id="gate-error" role="alert"></p>
       <button class="button dark">Open parent controls</button>
     </form>

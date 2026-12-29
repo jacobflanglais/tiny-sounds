@@ -5,7 +5,7 @@ The Capacitor project packages the local edition. It has no account, sync, invit
 ## Build and sign
 
 1. On a Mac with Python 3.9+, Node 22+ and Xcode 26 or later, run `npm ci` and `npm run sync` in this directory. Run sync after web changes. Generated web assets are ignored. The checked-in artwork can be regenerated with `node artwork.mjs`. The synthetic Monkey effect can be regenerated with Node and FFmpeg using `node monkey.mjs`.
-2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.2 and increment the build number for each upload.
+2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.3 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
 ## Review notes and acceptance checks
@@ -32,3 +32,9 @@ Quit Xcode. Run `python3 -I native/TinySounds.py` from the repo or `python3 -I ~
 Each Debug build with that scheme fetches public main. The Mac packages the web assets locally and replaces App/public only when they change. The first previous folder is kept in ios/App/.tiny-sounds/original. Avoid making edits inside public. The scheme leaves the team, bundle ID, Xcode version fields, Swift files and plugins alone. The in-app version identifies the bundled assets. A native wrapper or packaging change requires updating the Mac setup separately.
 
 Check ios/App/.tiny-sounds/last-sync.txt for the last successful revision. Network failures retain the installed assets. Select the original App scheme to stop checking. For release archives use a reviewed checkout, run npm ci and npm run sync, and verify the Xcode version and build number separately. The scheme runs only for Debug builds. Nothing is downloaded by the installed app.
+
+### v27.3 native keyboard upgrade
+
+Existing v27 exports need a one-time Swift upgrade. Quit Xcode and run `python3 -I native/keyboard_upgrade.py` from this repository or launch the packaged installer with `python3 -I ~/Downloads/TinySoundsKeyboard.pyz`. Choose the original project folder. It backs up the original SceneDelegate and leaves signed project settings alone. Modified Swift files are protected. Future asset syncs use the same scheme.
+
+On an iPhone with the hardware keyboard disconnected, hold the gear. Verify the iOS alert with Cancel and Open shows a number pad automatically. Cancel must leave the board locked. A wrong answer must offer a new question. A correct answer must open the parent controls. The web app and older shells retain the HTML prompt.

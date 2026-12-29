@@ -1581,6 +1581,25 @@ let answer;
 function enterParentMode() {
   $('#parents').hidden=false; $('#gear').hidden=true; $('#play').inert=true; $('#back').focus();
 }
+let checkingAdult = false;
+async function requestParentAccess() {
+  if (checkingAdult) return;
+  const nativeGate = window.localEdition && window.Capacitor?.Plugins?.ParentGate;
+  if (!nativeGate?.check) {
+    $('#gate-error').textContent = '';
+    askAdult();
+    return;
+  }
+  checkingAdult = true;
+  try {
+    const result = await nativeGate.check();
+    if (result?.approved === true && !document.hidden) enterParentMode();
+  } catch {
+    notify('Could not open the grown-up check. Hold the gear to try again.');
+  } finally {
+    checkingAdult = false;
+  }
+}
 function askAdult() {
   const a=12+Math.floor(Math.random()*38), b=12+Math.floor(Math.random()*38);
   answer=String(a+b);
@@ -1636,7 +1655,7 @@ function beginHold(event) {
     cancelHold(); stopSound(); $('#flash').hidden = true;
     if (findMode) stopFindGame();
     if (storyMode) stopStoryMode();
-    if (window.localEdition || gateSetting.checked) { $('#gate-error').textContent=''; askAdult(); }
+    if (window.localEdition || gateSetting.checked) requestParentAccess();
     else enterParentMode();
   }, 3000);
 }
