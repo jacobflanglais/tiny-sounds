@@ -1,7 +1,7 @@
 {
   "name": "tiny-sounds-ios",
   "private": true,
-  "version": "27.3.0",
+  "version": "27.4.0",
   "scripts": {
     "sync": "python3 TinySounds.py --package && cap sync ios"
   },

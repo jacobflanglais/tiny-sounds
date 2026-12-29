@@ -1592,7 +1592,10 @@ async function requestParentAccess() {
   }
   checkingAdult = true;
   try {
-    const result = await nativeGate.check();
+    const result = await nativeGate.check({
+      dark: document.documentElement.classList.contains('night'),
+      highContrast: Boolean(prefs.highContrast)
+    });
     if (result?.approved === true && !document.hidden) enterParentMode();
   } catch {
     notify('Could not open the grown-up check. Hold the gear to try again.');

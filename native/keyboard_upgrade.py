@@ -8,6 +8,7 @@ import tempfile
 from zipfile import ZipFile
 
 ORIGINAL = '738b9b96bb71d34d80cd8c1183cf7f8f6f2e789c64e46fb5fe6777a35ae12dfd'
+V273 = '6738098dac834c7e5e2f2d338088d20f60c59ae049b032689aefb051cecc47ad'
 
 
 def upgrade(folder, source):
@@ -18,13 +19,14 @@ def upgrade(folder, source):
     scene = project / 'App/SceneDelegate.swift'
     old = scene.read_bytes()
     new = (source / 'ios/App/App/SceneDelegate.swift').read_bytes()
-    if scene.is_symlink() or (old != new and sha256(old).hexdigest() != ORIGINAL):
+    if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273)):
         raise SystemExit('SceneDelegate.swift has local edits. No files changed.')
     # The original auto-updater only manages web content. Reuse it unchanged.
     install = runpy.run_path(str(source / 'TinySounds.py'))['install']
     project = install(project)
     if old != new:
-        backup = project / '.tiny-sounds/SceneDelegate.before-keyboard.swift'
+        name = 'SceneDelegate.v27.3.swift' if sha256(old).hexdigest() == V273 else 'SceneDelegate.before-keyboard.swift'
+        backup = project / '.tiny-sounds' / name
         if not backup.exists():
             backup.write_bytes(old)
         with tempfile.NamedTemporaryFile(dir=scene.parent, delete=False) as handle:

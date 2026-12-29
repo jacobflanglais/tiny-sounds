@@ -21,9 +21,15 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def check(page, url, site):
+    # Install v21 in a separate tab. Its initial controller change can reload
+    # the document while the next step is saving preferences.
+    first = page.context.new_page()
+    first.goto(url)
+    first.wait_for_function('navigator.serviceWorker.controller?.state === "activated"')
+    first.close()
     page.goto(url)
-    page.wait_for_load_state("networkidle")
     page.wait_for_function('initialized && !!navigator.serviceWorker.controller')
+    page.wait_for_function("document.querySelector('#offline-status').textContent.includes('Up to date') && !document.querySelector('#check-update').disabled")
     page.evaluate("prefs.calmMode=true;persistProfile()")
     page.evaluate("$('#parents').hidden=false")
     for file in Path('.').iterdir():
@@ -89,7 +95,10 @@ def native(page, url):
     }''')
     assert page.is_hidden('#parents')
     page.evaluate('''async () => {
-        window.Capacitor.Plugins.ParentGate.check = async () => ({approved: true});
+        document.documentElement.classList.add('night');
+        window.Capacitor.Plugins.ParentGate.check = async options => ({
+            approved: options.dark === true && options.highContrast === false
+        });
         await requestParentAccess();
     }''')
     assert page.is_visible('#parents') and page.is_hidden('#gate')
@@ -109,10 +118,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
     for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',))]:
-        tab = browser.new_page(has_touch=True, viewport={'width': 390, 'height': 844})
+        context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
+        tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))
         test(tab, *args)
-        tab.close()
+        context.close()
     browser.close()
     server.shutdown()
     assert not errors, errors
