@@ -22,7 +22,8 @@ let db, boardRevision = 0, board = [], urls = [], initialized = false, storageOK
 let prefs = { ...DEFAULT_PREFS };
 let itemExtras = {};
 let customPresets = [];
-let audioContext, output, playSequence = 0;
+let audioContext, output, playSequence = 0, audioEpoch = 0;
+const tileSessions = new Map();
 const activeSources = new Set();
 const clipCursors = new Map();
 let syncMeta = { owner: null, remoteRevision: 0, dirty: false };
@@ -185,8 +186,8 @@ const syncAdapter = {
   snapshot: () => ({ ...profile(), items: board, revision: boardRevision, meta: { ...syncMeta } }),
   busy: () => pendingWrites || $('#sound-menu').open || saving || busyBoard || $('#editor').open || $('#delete-dialog').open || $('#swap-dialog').open,
   recoverAudio(item) {
-    const key = savedBonusKey(item);
-    return key ? TinyLibrary.bonusAudio(key) : null;
+    const key = extrasFor(item).bonusKey;
+    return key && TinyLibrary.bonusByKey.has(key) && (!item.audio?.size || savedBonusKey(item) === key) ? TinyLibrary.bonusAudio(key) : null;
   },
   async backup(snapshot) {
     const tx = db.transaction('state','readwrite');
@@ -283,7 +284,7 @@ function releaseAudioSession() {
   }
 }
 function audioEngine() {
-  if (audioContext) return audioContext;
+  if (audioContext && audioContext.state !== 'closed') return audioContext;
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error('Audio playback is not supported in this browser.');
   audioContext = new Audio();
@@ -351,11 +352,14 @@ function stopEntry(entry) {
   setTimeout(() => { try { entry.source.disconnect(); entry.gain.disconnect(); } catch {} }, 80);
 }
 function stopTileSound(tileId) {
+  tileSessions.delete(tileId);
   playSequence++;
   for (const entry of [...activeSources]) if (entry.tileId === tileId) stopEntry(entry);
   updatePlayingClasses();
 }
 function stopSound() {
+  audioEpoch++;
+  tileSessions.clear();
   playSequence++;
   for (const entry of [...activeSources]) stopEntry(entry);
   try { window.speechSynthesis?.cancel(); } catch {}
@@ -406,7 +410,7 @@ function speakDeviceLabel(text) {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = prefs.calmMode ? 0.85 : 0.96;
       u.pitch = 1.05;
-      u.volume = Math.min(1, targetOutputGain() + 0.25);
+      u.volume = targetOutputGain();
       u.onend = () => resolve();
       u.onerror = () => resolve();
       window.speechSynthesis.speak(u);
@@ -485,12 +489,16 @@ async function playSound(item, opts = {}) {
     const resume = context.state === 'running' ? null : context.resume();
     if (!prefs.chordMode && !opts.keepOthers) stopSound();
     const sequence = ++playSequence;
-    const isCurrentSeq = () => (prefs.chordMode && !findMode && !storyMode) || sequence === playSequence;
+    const epoch = audioEpoch;
+    tileSessions.set(item.id,sequence);
+    const layered = findMode === 'band' || (prefs.chordMode && !findMode && !storyMode);
+    const isCurrentSeq = () => epoch===audioEpoch && !document.hidden &&
+      (layered ? tileSessions.get(item.id)===sequence : sequence===playSequence);
     const ex = opts.previewExtras || extrasFor(item);
     const useLabel = !opts.skipLabels && prefs.spokenLabels !== 'off';
     const clip = opts.forceMain ? { cacheKey: item.id, blob: null, target: item, isExtra: false } : nextClipFor(item);
     if (item.id === 'preview') buffers.delete('preview');
-    const cached = !clip.blob && !opts.overrideBuffer ? buffers.get(clip.cacheKey) : null;
+    const cached = !opts.overrideBuffer ? buffers.get(clip.cacheKey) : null;
     const playOpts = {
       maxSeconds: opts.maxSeconds,
       tileId: opts.noIndicator ? null : item.id,
@@ -499,13 +507,14 @@ async function playSound(item, opts = {}) {
       volume: typeof ex.volume === 'number' ? ex.volume : 1
     };
 
+    // Safari can interrupt the audio context during calls or microphone use.
+    if (resume) await resume;
+    if (!isCurrentSeq()) return;
     if (cached && !useLabel && !opts.waitForEnd) {
-      if (resume) resume.catch(() => {});
       startBufferWithGain(context, cached, playOpts);
       return;
     }
-    if (resume) await resume;
-    if (!isCurrentSeq() || document.hidden) return;
+
 
     const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     if (useLabel && prefs.spokenLabels === 'before') {
@@ -548,7 +557,7 @@ $('#wake-option').hidden = !navigator.wakeLock;
 $('#haptic-option').hidden = !navigator.vibrate;
 async function updateWakeLock() {
   if (!navigator.wakeLock || wakePending) return;
-  if (!awake.checked || document.hidden || !$('#parents').hidden || (!findMode && !activeItems().length)) {
+  if (!awake.checked || bedtimeEndsAt || document.hidden || !$('#parents').hidden || (!findMode && !activeItems().length)) {
     await wakeLock?.release().catch(()=>{});
     wakeLock = null;
     return;
@@ -562,7 +571,7 @@ async function updateWakeLock() {
     $('#wake-status').textContent = 'While playing on this device. Uses more battery.';
   } catch { $('#wake-status').textContent = 'Screen lock unavailable. Check battery saver or permissions.'; }
   finally { wakePending = false; }
-  if (wakeLock && (!awake.checked || document.hidden || !$('#parents').hidden)) updateWakeLock();
+  if (wakeLock && (!awake.checked || bedtimeEndsAt || document.hidden || !$('#parents').hidden)) updateWakeLock();
 }
 new MutationObserver(updateWakeLock).observe($('#parents'), {attributes:true,attributeFilter:['hidden']});
 document.addEventListener('visibilitychange', updateWakeLock);
@@ -866,12 +875,14 @@ function setBedtimeTimer(minutes) {
   const mins = Number(minutes) || 0;
   if (mins <= 0) {
     bedtimeEndsAt = 0;
+    updateWakeLock();
     $('#bedtime-status').textContent = 'Off';
     $('#moon-dot').hidden = true;
     updateOutputGain();
     return;
   }
   bedtimeEndsAt = Date.now() + mins * 60000;
+  updateWakeLock(); updateOutputGain();
   $('#moon-dot').hidden = false;
   const tick = () => {
     const left = Math.max(0, bedtimeEndsAt - Date.now());
@@ -1763,7 +1774,7 @@ async function beginRecording(target) {
   activeBtn.disabled = true; $('#takes').disabled=$('#import-clip').disabled=true;
   try {
     const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
-    if (session !== editorSession) { captured.getTracks().forEach(t => t.stop()); return; }
+    if (session !== editorSession || document.hidden) { if (session===editorSession) { cleanupRecording(); $('#save').disabled=false; } captured.getTracks().forEach(t => t.stop()); return; }
     stream = captured;
     const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
     const active = new MediaRecorder(stream, type ? { mimeType: type } : undefined); recorder = active;
@@ -1859,7 +1870,13 @@ $('#confirm-delete').onclick = async () => {
   finally { busyBoard = false; $('#confirm-delete').disabled = false; $('#keep').disabled = false; }
 };
 $('#delete-dialog').addEventListener('cancel', e => { if (busyBoard) e.preventDefault(); });
-window.addEventListener('resize', () => { if (initialized) render(); });
+// Do not rebuild all cards and photo URLs when iOS moves the keyboard or toolbar.
+window.addEventListener('resize', () => {
+  if (!initialized) return;
+  const tiles = document.querySelectorAll('#grid .sound-tile');
+  const span = layoutGrid($('#grid'), tiles.length);
+  tiles.forEach((tile,i)=>tile.style.gridColumn='span '+span(i));
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelHold(); stopSound(); releaseAudioSession(); if (recorder?.state === 'recording') stopRecording(); } });
 window.addEventListener('pagehide', () => {
   cancelHold(); stopSound(); releaseAudioSession(); editorSession++; cleanupRecording(); photoPending = false;
@@ -1919,8 +1936,9 @@ async function checkMedia(items) {
     }
   } catch (error) { storageOK = false; if (!board.length) board = defaultBoard(); notify('Device storage is unavailable. Demo play works, but changes cannot be saved.'); }
   applyThemePrefs();
-  // Decode before showing the board, avoiding a decoding delay on the first tap.
-  await Promise.allSettled(board.filter(item => item.active !== false).map(item => decodeSound(item))); initialized = true; render(); setupOffline();
+  // Warm the play board without blocking the first paint.
+  initialized = true; render(); setupOffline();
+  Promise.allSettled(activeItems().map(item => decodeSound(item)));
   if (storageOK) window.TinySoundsSync?.start(syncAdapter).catch(() => { $('#sync-status').textContent = 'Sync could not start. Your saved board still plays on this device.'; });
   else {
     $('#open-account').onclick = () => $('#account').showModal();

@@ -36,11 +36,11 @@ window.TinySoundsSync = (() => {
       !signed ? 'Account' : running ? 'Syncing…' : !linked || meta.dirty ? 'Pending' : 'Synced';
     badge.className = issue || conflict ? 'attention' : '';
     el('sync-last').textContent = linked && meta.lastSync ? 'Last synced ' + new Date(meta.lastSync).toLocaleString() : '';
-    el('sync-now').disabled = running || authBusy || Boolean(conflict);
+    el('sync-now').disabled = running || authBusy || Boolean(conflict) || offline();
 
   }
   function schedule(delay=700) {
-    clearTimeout(timer); if(!adapter || !session || recovery || muted)return;
+    clearTimeout(timer); if(document.hidden || !adapter || !session || recovery || muted)return;
     timer=setTimeout(()=>cycle(),delay);
   }
   function snapshotStill(snap,gen,userId) {
@@ -222,7 +222,7 @@ window.TinySoundsSync = (() => {
     message('Choose a board below to finish syncing.');controls();
   }
   async function cycle(choice) {
-    if(!adapter || !session || running || recovery || muted)return;
+    if(document.hidden || !adapter || !session || running || recovery || muted)return;
     if(offline()){message('Offline. Your board plays here; changes will sync when you reconnect.');controls();return;}
     if(isLocalBusy()){schedule(1500);return;}
     if(conflict && !choice && conflict.snapshotRevision===adapter.snapshot().revision){controls();return;}
@@ -244,6 +244,9 @@ window.TinySoundsSync = (() => {
         if(remote && starters)await takeCloud(remote,snap,true,gen,userId);
         else if(!remote && !snap.meta.owner)await pushCloud(remote,snap,false,gen,userId);
         else await compare(remote,snap,userId,gen,false);
+      }else if(!remote && snap.meta.remoteRevision){
+        // A missing cloud row must never silently replace a linked local board.
+        await compare(null,snap,userId,gen,false);
       }else if(snap.meta.dirty){
         if((remote?.revision||0)!==(snap.meta.remoteRevision||0))await compare(remote,snap,userId,gen,true);
         else await pushCloud(remote,snap,false,gen,userId);
@@ -335,7 +338,7 @@ window.TinySoundsSync = (() => {
     await refreshBackup();
     new MutationObserver(()=>{if(!el('parents').hidden)schedule(0);}).observe(el('parents'),{attributes:true,attributeFilter:['hidden']});
     addEventListener('online',()=>{controls();schedule(0);});addEventListener('offline',()=>{controls();if(session)message('Offline. Changes will sync when you reconnect.');});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(0);});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else schedule(0);});
   }
   return {start,localChanged:()=>{if(adapter){error('');controls();if(session)message(offline()?'Saved here. Waiting for a connection.':'Saved here. Syncing your changes…');schedule();}}};
 })();
