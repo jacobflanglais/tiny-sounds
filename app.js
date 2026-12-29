@@ -536,8 +536,84 @@ function visual(item, url) {
   emoji.textContent = effectiveEmoji(item);
   return emoji;
 }
+// Device-only controls and history stay out of the account manifest.
+let recentPlays = [], wakeLock = null, wakePending = false, beforeShuffle = null;
+const awake = $('#pref-awake'), haptic = $('#pref-haptic');
+$('#wake-option').hidden = !navigator.wakeLock;
+$('#haptic-option').hidden = !navigator.vibrate;
+async function updateWakeLock() {
+  if (!navigator.wakeLock || wakePending) return;
+  if (!awake.checked || document.hidden || !$('#parents').hidden || !activeItems().length) {
+    await wakeLock?.release().catch(()=>{});
+    wakeLock = null;
+    return;
+  }
+  if (wakeLock) return;
+  wakePending = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    wakeLock = lock;
+    lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    $('#wake-status').textContent = 'While playing on this device. Uses more battery.';
+  } catch { $('#wake-status').textContent = 'Screen lock unavailable. Check battery saver or permissions.'; }
+  finally { wakePending = false; }
+  if (wakeLock && (!awake.checked || document.hidden || !$('#parents').hidden)) updateWakeLock();
+}
+new MutationObserver(updateWakeLock).observe($('#parents'), {attributes:true,attributeFilter:['hidden']});
+document.addEventListener('visibilitychange', updateWakeLock);
+for (const control of [awake,haptic]) control.onchange = () => {
+  storedValue(control.id,control.checked).catch(err=>notify(storageMessage(err)));
+  updateWakeLock();
+};
+function rememberPlay(id) {
+  recentPlays = [id,...recentPlays.slice(0,49)];
+  storedValue('recent',recentPlays).catch(()=>{});
+}
+$('#recent').onclick = () => {
+  const list = $('#recent-list');
+  list.replaceChildren();
+  for (const id of new Set(recentPlays)) {
+    const item = board.find(i=>i.id===id);
+    if (!item) continue;
+    const row = document.createElement('li');
+    row.textContent = item.name + ' · ' + recentPlays.filter(i=>i===id).length;
+    list.append(row);
+  }
+  if (!list.children.length) list.textContent = 'Tap a sound on the play screen to get started.';
+  $('#clear-recent').disabled = !recentPlays.length;
+  $('#recent-dialog').showModal();
+};
+$('#close-recent').onclick = () => $('#recent-dialog').close();
+$('#clear-recent').onclick = async () => {
+  try { await storedValue('recent',[]); recentPlays=[]; $('#recent-dialog').close(); }
+  catch (err) { notify(storageMessage(err)); }
+};
+$('#shuffle').onclick = async () => {
+  const pool = [...board], previous = board;
+  for (let i=pool.length-1;i>0;i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [pool[i],pool[j]]=[pool[j],pool[i]];
+  }
+  const count = activeItems().length || 4;
+  if (await commitCollection(pool.map((item,i)=>({...item,active:i<count})))) {
+    beforeShuffle = {previous, shuffled:board};
+    $('#undo-shuffle').hidden=false;
+  }
+};
+$('#undo-shuffle').onclick = () => {
+  if (beforeShuffle?.shuffled === board) commitCollection(beforeShuffle.previous);
+};
+function layoutGrid(grid,count) {
+  const wide = innerWidth > innerHeight;
+  const columns = count<=1 ? 1 : count===2 ? (wide ? 2 : 1) :
+    wide ? (count<=4 ? 2 : count<=6 ? 3 : 4) : (count<=8 ? 2 : 3);
+  const rows = Math.max(1,Math.ceil(count/columns));
+  grid.style.setProperty('--rows',rows);
+  grid.style.gridTemplateColumns = 'repeat(12,minmax(0,1fr))';
+  return index => 12 / (index < (rows-1)*columns ? columns : count-(rows-1)*columns);
+}
 function animateTileTap(tile, event) {
-  if (!prefs.tapFeedback || !tile) return;
+  if (!prefs.tapFeedback || !tile || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   tile.classList.remove('just-tapped');
   void tile.offsetWidth;
   tile.classList.add('just-tapped');
@@ -767,12 +843,16 @@ function render() {
   urls.forEach(url => URL.revokeObjectURL(url)); urls = []; renderPhotos.clear();
   applyThemePrefs();
   const grid = $('#grid'), list = $('#edit-list'), active = activeItems(); grid.replaceChildren(); list.replaceChildren();
-  grid.style.setProperty('--rows', Math.max(1, Math.ceil(active.length / 2)));
+  const span = layoutGrid(grid,active.length);
+  if (beforeShuffle?.shuffled !== board) { beforeShuffle=null; $('#undo-shuffle').hidden=true; }
+  updateWakeLock();
   active.forEach((item, index) => {
     const url = photoFor(item), color = effectiveColor(item);
     const tile = document.createElement('button');
     tile.type = 'button'; tile.className = 'sound-tile' + (url ? ' has-photo' : '');
     tile.dataset.id = item.id;
+    tile.style.gridColumn = 'span ' + span(index);
+    tile.dataset.motion = TinyLibrary.byKey.get(item.catalogKey)?.category || TinyLibrary.bonusByKey.get(savedBonusKey(item))?.category || 'Other';
     tile.style.setProperty('--tile-color', color);
     tile.setAttribute('aria-label', `Play ${item.name}`);
     tile.setAttribute('aria-pressed', String(isTilePlaying(item.id)));
@@ -791,11 +871,12 @@ function render() {
       tile.append(dots);
     }
     const triggerTap = (event) => {
+      if (haptic.checked && !prefs.calmMode) navigator.vibrate?.(12);
       animateTileTap(tile, event);
       if (findMode) { handleFindTap(item, tile, url); return; }
       if (storyMode) { handleStoryTap(item); return; }
       const wasPlaying = prefs.tapAgainToStop && isTilePlaying(item.id);
-      if (!wasPlaying) flash(item, url);
+      if (!wasPlaying) { rememberPlay(item.id); flash(item, url); }
       playSound(item, { fromTile: true });
     };
     tile.addEventListener('pointerdown', event => { if (event.button !== 0 || event.isPrimary === false) return; event.preventDefault(); triggerTap(event); });
@@ -1654,6 +1735,9 @@ async function checkMedia(items) {
 (async () => {
   try {
     db = await openDatabase(); storageOK = true; const saved = await readBoard();
+    const [recent, keepAwake, vibrate] = await Promise.all(['recent',awake.id,haptic.id].map(key=>storedValue(key)));
+    recentPlays = Array.isArray(recent) ? recent : [];
+    awake.checked = Boolean(keepAwake); haptic.checked = Boolean(vibrate);
     if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
       board = upgradeDemoSounds(saved);
       const upgraded = board.some((item,index)=>item!==saved[index]);

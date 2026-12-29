@@ -222,3 +222,18 @@ h2 #count{display:inline-block;white-space:nowrap}
 }
 @media(max-width:370px){.parent-header .wordmark{font-size:0}.parent-header .logo-mark{margin:0}}
 @media(max-height:480px){.parent-header{position:static}.settings-controls{top:0}.settings-controls .collection-heading p{display:none}#parents{scroll-padding-top:112px}}
+
+.board-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.board-actions .button,.board-actions .text-button{font-size:13px;min-height:40px;padding:8px 12px}
+#recent{margin-left:auto}
+#recent-list{line-height:1.8;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.calm-mode) .just-tapped[data-motion=Animals] .tile-emoji{animation:hop .62s ease-out}
+ html:not(.calm-mode) .just-tapped:is([data-motion=Things],[data-motion=Vehicles]) .tile-emoji{animation:roll .68s ease-in-out}
+ html:not(.calm-mode) .just-tapped:is([data-motion=Music],[data-motion=Silly]) .tile-emoji{animation:rock .7s ease-in-out}
+ html:not(.calm-mode) .just-tapped[data-motion=Nature] .tile-emoji{animation:drift .9s ease-in-out}
+}
+@keyframes hop{35%{transform:translateY(-18%) rotate(-10deg)}70%{transform:scale(1.1,.9)}}
+@keyframes roll{35%{transform:translateX(-18%)}65%{transform:translateX(14%) rotate(6deg)}}
+@keyframes rock{25%,70%{transform:rotate(-15deg)}48%{transform:rotate(15deg)}}
+@keyframes drift{50%{transform:translateY(12%) scale(1.12)}}

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v18.1">
+  <meta name="app-version" content="v19">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -67,7 +67,11 @@
       </div>
       </div>
       <p id="media-warning" role="status" hidden></p>
-      <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div id="edit-list" class="edit-list"></div></section>
+      <section id="panel-play" role="tabpanel" aria-labelledby="tab-play"><div class="board-actions">
+        <button id="shuffle" class="button light">Shuffle sounds</button>
+        <button id="undo-shuffle" class="text-button" hidden>Undo shuffle</button>
+        <button id="recent" class="text-button" aria-haspopup="dialog">Recently played</button>
+      </div><div id="edit-list" class="edit-list"></div></section>
       <section id="panel-sounds" role="tabpanel" aria-labelledby="tab-sounds" hidden>
         <div class="source-pills" role="group" aria-label="Sound source">
           <button data-source="all" aria-pressed="true">All</button>
@@ -102,6 +106,8 @@
             <button id="toggle-story" type="button" class="button dark">Start story</button>
           </div>
           <div class="toggle-grid">
+            <label class="setting-toggle" id="wake-option" hidden><input id="pref-awake" type="checkbox"><span><strong>Keep screen awake</strong><small id="wake-status">While playing on this device. Uses more battery.</small></span></label>
+            <label class="setting-toggle" id="haptic-option" hidden><input id="pref-haptic" type="checkbox"><span><strong>Gentle vibration</strong><small>A light pulse when tapping a sound.</small></span></label>
             <label class="setting-toggle"><input id="pref-tap-feedback" type="checkbox"><span><strong>Playful bounce & wave rings</strong><small>Gentle tile pop and expanding ring when tapped.</small></span></label>
             <label class="setting-toggle"><input id="pref-fullscreen-flash" type="checkbox"><span><strong>Full-screen pop on tap</strong><small>Briefly flash the tapped icon across the whole screen.</small></span></label>
             <label class="setting-toggle"><input id="pref-tap-stop" type="checkbox"><span><strong>Tap again to stop</strong><small>Tapping a playing tile stops its sound instead of restarting.</small></span></label>
@@ -157,6 +163,11 @@
           <p id="backup-status" class="helper" role="status"></p>
         </div>
       </section>
+      <dialog id="recent-dialog" aria-labelledby="recent-title">
+        <div class="dialog-heading"><h2 id="recent-title">Recently played</h2><button id="close-recent" class="icon-button" aria-label="Close history">×</button></div>
+        <p class="helper">Last 50 play taps, newest first. Only saved on this device.</p>
+        <ol id="recent-list"></ol><button id="clear-recent" class="button light">Clear history</button>
+      </dialog>
       <dialog id="account" aria-labelledby="sync-title">
         <div class="dialog-heading"><h2 id="sync-title">Account &amp; sync</h2><button id="close-account" class="icon-button" aria-label="Close account">×</button></div>
         <p id="sync-status" role="status">Sign in to carry your buttons between devices.</p>
