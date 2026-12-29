@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v24">
+  <meta name="app-version" content="v25">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -19,6 +19,7 @@
   <script src="./catalog.js" defer></script>
   <script src="./vendor/supabase.js" defer></script>
   <script src="./sync-config.js" defer></script>
+  <script src="./learning.js" defer></script>
   <script src="./profiles.js" defer></script>
   <script src="./board-sync.js" defer></script>
   <script src="./sync.js" defer></script>
@@ -76,7 +77,7 @@
       </div><div class="board-actions">
         <button id="shuffle" class="button light">Shuffle sounds</button>
         <button id="undo-shuffle" class="text-button" hidden>Undo shuffle</button>
-        <button id="recent" class="text-button" aria-haspopup="dialog">Recently played</button>
+        <button id="recent" class="text-button" aria-haspopup="dialog">Insights</button>
       </div><div id="edit-list" class="edit-list"></div></section>
       <section id="panel-sounds" role="tabpanel" aria-labelledby="tab-sounds" hidden>
         <div class="source-pills" role="group" aria-label="Sound source">
@@ -114,6 +115,13 @@
                 <option value="words">First words</option>
                 <option value="family">Family voices</option>
                 <option value="band">Musical playground</option>
+              </select>
+              <label for="difficulty">Matching &amp; memory</label>
+              <select id="difficulty">
+                <option value="auto">Auto · grow with me</option>
+                <option value="easy">Easy · 2 choices</option>
+                <option value="medium">Medium · up to 4</option>
+                <option value="challenge">Challenge · up to 8</option>
               </select>
               <p class="helper" id="activity-help">Listen and tap the matching sound on your play board.</p>
               <p class="helper">Hold the gear for 3 seconds to finish. Your board stays the same.</p>
@@ -205,9 +213,13 @@
         <p role="alert" id="player-error"></p>
       </dialog>
       <dialog id="recent-dialog" aria-labelledby="recent-title">
-        <div class="dialog-heading"><h2 id="recent-title">Recently played</h2><button id="close-recent" class="icon-button" aria-label="Close history">×</button></div>
+        <div class="dialog-heading"><h2 id="recent-title">Play insights</h2><button id="close-recent" class="icon-button" aria-label="Close history">×</button></div>
+        <p id="insight-name"></p>
+        <div id="performance"></div>
+        <p class="helper">Matching games count the first attempt for each round. Auto adds choices after three and seven successful rounds, using the last eight results.</p>
+        <h3>Recently played</h3>
         <p class="helper">Last 50 play taps, newest first. Only saved on this device.</p>
-        <ol id="recent-list"></ol><button id="clear-recent" class="button light">Clear history</button>
+        <ol id="recent-list"></ol><button id="clear-recent" class="button light">Clear this player’s history</button>
       </dialog>
       <dialog id="account" aria-labelledby="sync-title">
         <div class="dialog-heading"><h2 id="sync-title">Account &amp; sync</h2><button id="close-account" class="icon-button" aria-label="Close account">×</button></div>

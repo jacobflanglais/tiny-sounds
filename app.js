@@ -218,7 +218,7 @@ const syncAdapter = {
   async replace(items, meta, expected, backup, data) {
     if (this.busy()) throw Object.assign(new Error('Finish editing before downloading account changes.'), { code: 'LOCAL_BUSY' });
     await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data });
-    if (data) applyProfile(data);
+    if (data) { applyProfile(data); await loadInsights(); }
     $('#media-warning').hidden = true;
     if (findMode) stopFindGame();
     if (storyMode) stopStoryMode();
@@ -592,11 +592,47 @@ for (const control of [awake,haptic]) control.onchange = () => {
   storedValue(control.id,control.checked).catch(err=>notify(storageMessage(err)));
   updateWakeLock();
 };
+let insights={}, historyOwner=null, firstTry=true, challengeLevel=0, gamePool=[];
+function historyKey(id) { return 'activity-'+id; }
+function saveInsights() {
+  if (historyOwner!==prefs.playerId) return;
+  return storedValue(historyKey(historyOwner),{recentPlays,insights}).catch(()=>{});
+}
+async function loadInsights() {
+  const id=prefs.playerId;
+  historyOwner=null; recentPlays=[]; insights={};
+  const local=await storedValue(historyKey(id));
+  const recent=local?.recentPlays || (id==='home' ? await storedValue('recent') : []);
+  if(id!==prefs.playerId)return;
+  historyOwner=id;
+  recentPlays=Array.isArray(recent)?recent:[];
+  insights=local?.insights || {};
+}
+function countActivity(key,correct) {
+  const stat=insights[key] ||= {starts:0,results:[]};
+  if (correct===undefined) stat.starts++;
+  else stat.results=[correct,...stat.results.slice(0,49)];
+  saveInsights();
+}
+function showInsights() {
+  $('#insight-name').textContent=prefs.playerName+' · on this device only';
+  const host=$('#performance');host.replaceChildren();
+  const names={find:'Find the sound',animals:'Animal matching',memory:'Sound memory',family:'Family voices',band:'Musical playground',words:'First words',story:'Story builder',bedtime:'Bedtime'};
+  for (const [key,stat] of Object.entries(insights).sort((a,b)=>b[1].starts-a[1].starts)) {
+    const row=document.createElement('p');
+    row.textContent=names[key]+' · '+stat.starts+' starts';
+    if(stat.results.length) row.textContent+=' · '+stat.results.filter(Boolean).length+'/'+stat.results.length+' first try';
+    host.append(row);
+  }
+  if(!host.children.length)host.textContent='Play an activity to see progress here.';
+}
+$('#difficulty').onchange=async e=>{prefs.difficulty=e.target.value;await persistPrefs();};
 function rememberPlay(id) {
   recentPlays = [id,...recentPlays.slice(0,49)];
-  storedValue('recent',recentPlays).catch(()=>{});
+  saveInsights();
 }
 $('#recent').onclick = () => {
+  showInsights();
   const list = $('#recent-list');
   list.replaceChildren();
   for (const id of new Set(recentPlays)) {
@@ -607,12 +643,16 @@ $('#recent').onclick = () => {
     list.append(row);
   }
   if (!list.children.length) list.textContent = 'Tap a sound on the play screen to get started.';
-  $('#clear-recent').disabled = !recentPlays.length;
+  $('#clear-recent').disabled = !recentPlays.length && !Object.keys(insights).length;
   $('#recent-dialog').showModal();
 };
 $('#close-recent').onclick = () => $('#recent-dialog').close();
 $('#clear-recent').onclick = async () => {
-  try { await storedValue('recent',[]); recentPlays=[]; $('#recent-dialog').close(); }
+  try {
+    await storedValue(historyKey(prefs.playerId),{recentPlays:[],insights:{}});
+    if (prefs.playerId==='home') await storedValue('recent',[]);
+    recentPlays=[]; insights={}; $('#recent-dialog').close();
+  }
   catch (err) { notify(storageMessage(err)); }
 };
 $('#shuffle').onclick = async () => {
@@ -708,7 +748,11 @@ function startFindGame(mode = $('#activity').value) {
   if (storyMode) stopStoryMode();
   stopSound();
   audioEngine().resume().catch(()=>{});
-  gameItems=items; findMode=mode; findScore=0; findTargetId=null; pattern=[];
+  countActivity(mode);
+  gamePool=items;
+  challengeLevel=Learning.level(prefs.difficulty,insights[mode].results);
+  gameItems=['words','band','bedtime'].includes(mode)?items:Learning.pool(items,challengeLevel,prefs.favorites,recentPlays).slice(0,playLimit());
+  findMode=mode; findScore=0; findTargetId=null; pattern=[];
   $('#find-bar').hidden=false;
   const free = mode==='words' || mode==='band' || mode==='bedtime';
   document.documentElement.classList.toggle('bedtime',mode==='bedtime');
@@ -735,9 +779,16 @@ function nextFindRound(delay=1200) {
   const token=++roundToken;
   findTimer=setTimeout(()=>{
     if (token!==roundToken || !findMode || document.hidden) return;
+    const nextLevel=Learning.level(prefs.difficulty,insights[findMode]?.results || []);
+    if(nextLevel!==challengeLevel){
+      challengeLevel=nextLevel;pattern=[];
+      gameItems=Learning.pool(gamePool,nextLevel,prefs.favorites,recentPlays).slice(0,playLimit());
+      render();
+    }
+    firstTry=true;
     const choose = () => gameItems[Math.floor(Math.random()*gameItems.length)];
     if (findMode==='memory') {
-      if (!pattern.length || pattern.length===6) pattern=[choose()];
+      if (!pattern.length || pattern.length>=[3,4,6][challengeLevel]) pattern=[choose()];
       pattern.push(choose());
     } else {
       const pool=gameItems.filter(item=>item.id!==findTargetId);
@@ -789,6 +840,8 @@ async function handleFindTap(item,tile,url) {
   }
   if (!accepting) return;
   if (pattern[patternIndex]?.id!==item.id) {
+    if(firstTry)countActivity(findMode,false);
+    firstTry=false;
     accepting=false;
     repeatButton.disabled=true;
     tile.classList.remove('wrong-shake'); void tile.offsetWidth; tile.classList.add('wrong-shake');
@@ -801,6 +854,7 @@ async function handleFindTap(item,tile,url) {
     playSound(item,{skipLabels:true,forceMain:true,maxSeconds:.6});
     return;
   }
+  if(firstTry)countActivity(findMode,true);
   $('#find-score').textContent='⭐ '+(++findScore);
   gamePrompt.textContent=findMode==='memory' ? 'You got it!' : 'Yes! '+item.name;
   tile.classList.remove('found-burst'); void tile.offsetWidth; tile.classList.add('found-burst');
@@ -845,6 +899,7 @@ function renderStoryBar() {
 function startStoryMode() {
   if (!activeItems().length) { notify('Put at least 1 sound on the play screen first.'); return; }
   if (findMode) stopFindGame();
+  countActivity('story');
   storyMode = true; storyQueue = []; storyPlaying = false;
   $('#story-bar').hidden = false;
   $('#toggle-story').textContent = 'Stop story';
@@ -996,7 +1051,7 @@ async function savePlayer(next) {
   try {
     const data={...profile(),prefs:next.prefs};
     await writeBoard(next.board,{profile:data,backup:true});
-    board=next.board; applyProfile(data); stopSound(); clipCursors.clear();
+    board=next.board; applyProfile(data); await loadInsights(); stopSound(); clipCursors.clear();
     setBedtimeTimer(0); $('#pref-bedtime').value='0';
     $('#players').close(); render();
   } catch(err) { $('#player-error').textContent=storageMessage(err); }
@@ -1219,6 +1274,7 @@ function renderSavedCollections() {
     onlyFavorites ? 'No favorites here. Turn off the star filter and tap a star to save a sound.' : soundsFilter === 'custom' && !recordings.length ? 'Choose “Add a sound” to make your first recording.' : 'No sounds found. Try another search or filter.';
 }
 function renderSettingsPanel() {
+  $('#difficulty').value=prefs.difficulty;
   $('#pref-tap-feedback').checked = Boolean(prefs.tapFeedback);
   $('#pref-fullscreen-flash').checked = Boolean(prefs.fullScreenFlash);
   $('#pref-tap-stop').checked = Boolean(prefs.tapAgainToStop);
@@ -2028,8 +2084,8 @@ async function checkMedia(items) {
 (async () => {
   try {
     db = await openDatabase(); storageOK = true; const saved = await readBoard();
-    const [recent, keepAwake, vibrate] = await Promise.all(['recent',awake.id,haptic.id].map(key=>storedValue(key)));
-    recentPlays = Array.isArray(recent) ? recent : [];
+    const [keepAwake, vibrate] = await Promise.all([awake.id,haptic.id].map(key=>storedValue(key)));
+    await loadInsights();
     awake.checked = Boolean(keepAwake); haptic.checked = Boolean(vibrate);
     if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
       board = upgradeDemoSounds(saved);

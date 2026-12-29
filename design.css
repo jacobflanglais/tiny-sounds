@@ -105,3 +105,6 @@ html.bedtime #gear{background:#1f323d;color:#b6c8cb}
 #parents .preset-card:hover{border-color:var(--ink)}
 #parents .preset-grid .preset-desc{font-size:12px}
 #parents .settings-block{padding:clamp(14px,3vw,24px)}
+#performance{padding:10px 16px;background:var(--soft);border-radius:14px;font-size:14px}
+#performance p{margin:5px 0}
+#difficulty{width:100%;margin:6px 0}
