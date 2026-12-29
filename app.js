@@ -36,7 +36,6 @@ let settingsTab = 'play', swapTarget = null;
 let findMode = false, findTargetId = null, findScore = 0, findTimer = null;
 let storyMode = false, storyQueue = [], storyPlaying = false;
 let bedtimeEndsAt = 0, bedtimeInterval = null;
-let swRegistration = null, waitingWorker = null, hadController = Boolean(navigator.serviceWorker?.controller), refreshingApp = false;
 let currentWaveformBuffer = null;
 
 function notify(message) {
@@ -1621,47 +1620,6 @@ window.addEventListener('blur', cancelHold);
 document.addEventListener('contextmenu', e => { if ($('#parents').hidden) e.preventDefault(); });
 document.addEventListener('touchmove', e => { if ($('#parents').hidden) e.preventDefault(); }, { passive: false });
 
-/* PWA update banner & offline setup */
-function showUpdateBanner(worker) {
-  waitingWorker = worker || waitingWorker;
-  $('#update-banner').hidden = false;
-}
-$('#refresh-app').onclick = () => {
-  refreshingApp = true;
-  if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-  else location.reload();
-};
-$('#check-update').onclick = async () => {
-  if (!swRegistration) { notify('Offline updates are unavailable in this browser.'); return; }
-  try {
-    await swRegistration.update();
-    if (swRegistration.waiting) showUpdateBanner(swRegistration.waiting);
-    else notify('You’re on the latest version of Tiny Sounds.');
-  } catch { notify('Connect to the internet to check for updates.'); }
-};
-async function setupOffline() {
-  const status = $('#offline-status');
-  if (!('serviceWorker' in navigator)) { status.textContent = 'Offline installation is unavailable in this browser.'; return; }
-  try {
-    swRegistration = await navigator.serviceWorker.register('./sw.js');
-    if (swRegistration.waiting && hadController) showUpdateBanner(swRegistration.waiting);
-    swRegistration.addEventListener('updatefound', () => {
-      const installing = swRegistration.installing;
-      if (!installing) return;
-      installing.addEventListener('statechange', () => {
-        if (installing.state === 'installed' && hadController) showUpdateBanner(installing);
-      });
-    });
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshingApp) { location.reload(); return; }
-      if (hadController) showUpdateBanner(null);
-      hadController = true;
-    });
-    await navigator.serviceWorker.ready;
-    const update = () => status.textContent = storageOK ? (navigator.onLine ? 'Ready for offline play · 12 on play, up to 50 saved' : 'Offline & ready to play') : 'Device storage unavailable. Changes cannot be saved.';
-    update(); window.addEventListener('online', update); window.addEventListener('offline', update);
-  } catch { status.textContent = 'Offline setup failed. Open on HTTPS or localhost, then reload.'; }
-}
 // Read user media without decoding every sound into memory. Never discard a damaged recording.
 async function checkMedia(items) {
   const damaged = new Set();
