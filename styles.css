@@ -243,3 +243,8 @@ h2 #count{display:inline-block;white-space:nowrap}
 #import-start{width:76px}
 #takes{margin-left:8px}
 .take-tools .text-button{font-size:12px;min-height:40px}
+.activity-choice{flex:1;min-width:0;width:100%}
+#activity{display:block;width:100%;max-width:340px;font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:11px;margin:10px 0}
+.sound-tile.memory-cue{outline:5px solid var(--ink);outline-offset:-7px;filter:brightness(1.12)}
+.find-prompt{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:370px){.find-pill{font-size:11px;padding:8px}.find-prompt{font-size:12px}}

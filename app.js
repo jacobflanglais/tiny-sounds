@@ -206,6 +206,8 @@ const syncAdapter = {
     await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data });
     if (data) applyProfile(data);
     $('#media-warning').hidden = true;
+    if (findMode) stopFindGame();
+    if (storyMode) stopStoryMode();
     board = items; buffers.clear(); stopSound(); render(); Promise.allSettled(activeItems().map(item => decodeSound(item)));
   },
   async checkCurrent(expected) {
@@ -338,6 +340,7 @@ function stopEntry(entry) {
   if (!activeSources.has(entry)) return;
   activeSources.delete(entry);
   clearTimeout(entry.timer);
+  entry.onDone?.();
   try {
     const now = audioContext?.currentTime || 0;
     entry.gain.gain.cancelScheduledValues(now);
@@ -363,7 +366,7 @@ function startBufferWithGain(context, buffer, options = {}) {
   const totalDur = buffer.duration;
   const s = Math.max(0, Math.min(0.95, startFrac)) * totalDur;
   const e = Math.max(s + 0.08, Math.min(1, endFrac) * totalDur);
-  const playDur = Math.max(0.05, Math.min(totalDur - s, e - s));
+  const playDur = Math.max(0.05, Math.min(totalDur - s, e - s, options.maxSeconds || Infinity));
   const fadeDur = Math.min(prefs.calmMode ? 1.2 : 0.5, playDur / 2);
 
   const source = context.createBufferSource();
@@ -378,7 +381,7 @@ function startBufferWithGain(context, buffer, options = {}) {
   }
   source.connect(gain);
   gain.connect(output);
-  const entry = { source, gain, tileId, timer: null };
+  const entry = { source, gain, tileId, timer: null, onDone };
   activeSources.add(entry);
   updatePlayingClasses();
 
@@ -452,7 +455,7 @@ function nextClipFor(item) {
   const extras = Array.isArray(ex.extraClips) ? ex.extraClips.filter(c => c?.audio instanceof Blob) : [];
   if (!extras.length) return { cacheKey: item.id, blob: null, target: item, isExtra: false };
   const total = 1 + extras.length;
-  const cursor = clipCursors.get(item.id) || 0;
+  const cursor = (clipCursors.get(item.id) || 0) % total;
   clipCursors.set(item.id, (cursor + 1) % total);
   updateClipDots(item.id, (cursor % total), total);
   if (cursor === 0) return { cacheKey: item.id, blob: null, target: item, isExtra: false };
@@ -482,19 +485,21 @@ async function playSound(item, opts = {}) {
     const resume = context.state === 'running' ? null : context.resume();
     if (!prefs.chordMode && !opts.keepOthers) stopSound();
     const sequence = ++playSequence;
-    const isCurrentSeq = () => prefs.chordMode || sequence === playSequence;
+    const isCurrentSeq = () => (prefs.chordMode && !findMode && !storyMode) || sequence === playSequence;
     const ex = opts.previewExtras || extrasFor(item);
     const useLabel = !opts.skipLabels && prefs.spokenLabels !== 'off';
     const clip = opts.forceMain ? { cacheKey: item.id, blob: null, target: item, isExtra: false } : nextClipFor(item);
+    if (item.id === 'preview') buffers.delete('preview');
     const cached = !clip.blob && !opts.overrideBuffer ? buffers.get(clip.cacheKey) : null;
     const playOpts = {
+      maxSeconds: opts.maxSeconds,
       tileId: opts.noIndicator ? null : item.id,
       startFrac: clip.isExtra ? 0 : (ex.trimStart || 0),
       endFrac: clip.isExtra ? 1 : (typeof ex.trimEnd === 'number' ? ex.trimEnd : 1),
       volume: typeof ex.volume === 'number' ? ex.volume : 1
     };
 
-    if (cached && !useLabel) {
+    if (cached && !useLabel && !opts.waitForEnd) {
       if (resume) resume.catch(() => {});
       startBufferWithGain(context, cached, playOpts);
       return;
@@ -543,7 +548,7 @@ $('#wake-option').hidden = !navigator.wakeLock;
 $('#haptic-option').hidden = !navigator.vibrate;
 async function updateWakeLock() {
   if (!navigator.wakeLock || wakePending) return;
-  if (!awake.checked || document.hidden || !$('#parents').hidden || !activeItems().length) {
+  if (!awake.checked || document.hidden || !$('#parents').hidden || (!findMode && !activeItems().length)) {
     await wakeLock?.release().catch(()=>{});
     wakeLock = null;
     return;
@@ -627,7 +632,7 @@ function animateTileTap(tile, event) {
   ring.addEventListener('animationend', () => ring.remove(), { once: true });
 }
 function flash(item, url) {
-  if (!prefs.fullScreenFlash || prefs.calmMode) return;
+  if (!prefs.fullScreenFlash || prefs.calmMode || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const el = $('#flash');
   el.replaceChildren(visual(item, url));
   el.style.setProperty('--tile-color', effectiveColor(item));
@@ -649,64 +654,147 @@ function launchConfetti() {
   setTimeout(() => { host.hidden = true; host.replaceChildren(); }, 1800);
 }
 
-/* Find the sound mini-game */
+/* Temporary learning boards never change the parent's selected sounds. */
+let gameItems = [], pattern = [], patternIndex = 0, roundToken = 0, accepting = false;
+const gamePrompt = $('#find-prompt'), repeatButton = $('#find-repeat');
+const gameHelp = {
+  find:'Listen and tap the matching sound on your play board.',
+  animals:'Match animal calls to six animals from the library.',
+  family:'Match familiar voices to your saved photos. Needs two photo recordings.',
+  memory:'Watch and listen, then repeat the pattern. Start with two and build up to six.',
+  words:'Tap a picture to hear its name, then its sound. Uses a spoken label or the device voice.',
+  band:'Layer drum, piano, guitar and bell sounds. Tap again to stop a sound.'
+};
+$('#activity').onchange = e => { $('#activity-help').textContent = gameHelp[e.target.value]; };
 function startFindGame() {
-  const active = activeItems();
-  if (active.length < 2) { notify('Put at least 2 sounds on the play screen to play Find the sound.'); return; }
+  const mode = $('#activity').value;
+  let items = activeItems();
+  if (mode === 'animals') {
+    items = board.filter(i=>TinyLibrary.byKey.get(i.catalogKey)?.category==='Animals');
+    for (let i=items.length-1;i>0;i--) {
+      const j=Math.floor(Math.random()*(i+1));
+      [items[i],items[j]]=[items[j],items[i]];
+    }
+    items = items.slice(0,6);
+  }
+  if (mode === 'family') items = customItems().filter(i=>i.photo && i.audio).slice(0,12);
+  if (mode === 'band') items = ['drum','piano','guitar','bell'].map(key=>board.find(i=>i.catalogKey===key)).filter(Boolean);
+  if (items.length < (mode==='words' ? 1 : 2)) {
+    notify(mode==='family' ? 'Add two recordings with photos to play Family voices.' : 'Add more sounds to the play screen first.');
+    return;
+  }
   if (storyMode) stopStoryMode();
-  findMode = true; findScore = 0; findTargetId = null;
-  $('#find-bar').hidden = false;
-  $('#find-score').textContent = `⭐ ${findScore}`;
-  $('#find-prompt').textContent = 'Listen closely…';
-  $('#toggle-find').textContent = 'Stop game';
-  $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false;
   stopSound();
-  nextFindRound(350);
+  audioEngine().resume().catch(()=>{});
+  gameItems=items; findMode=mode; findScore=0; findTargetId=null; pattern=[];
+  $('#find-bar').hidden=false;
+  const free = mode==='words' || mode==='band';
+  repeatButton.hidden=free;
+  $('#find-score').hidden=free;
+  $('#find-score').textContent='⭐ 0';
+  $('#parents').hidden=true; $('#gear').hidden=false; $('#play').inert=false;
+  render();
+  if (free) gamePrompt.textContent = mode==='words' ? 'Tap a picture to hear its name' : 'Tap to layer sounds';
+  else nextFindRound(350);
 }
 function stopFindGame() {
-  findMode = false; findTargetId = null;
   clearTimeout(findTimer);
-  $('#find-bar').hidden = true;
-  $('#toggle-find').textContent = 'Start game';
+  roundToken++; accepting=false; findMode=false; findTargetId=null; gameItems=[];
+  $('#find-bar').hidden=true;
+  stopSound();
+  render();
 }
-function nextFindRound(delay = 1200) {
+function nextFindRound(delay=1200) {
   clearTimeout(findTimer);
-  const active = activeItems();
-  if (!findMode || active.length < 2) { stopFindGame(); return; }
-  findTimer = setTimeout(() => {
-    if (!findMode) return;
-    const pool = active.length > 1 ? active.filter(i => i.id !== findTargetId) : active;
-    const chosen = pool[Math.floor(Math.random() * pool.length)];
-    findTargetId = chosen.id;
-    $('#find-prompt').textContent = 'Which tile made that sound?';
-    playSound(chosen, { noIndicator: true, skipLabels: true, ignoreStop: true });
-  }, delay);
+  accepting=false; repeatButton.disabled=true;
+  const token=++roundToken;
+  findTimer=setTimeout(()=>{
+    if (token!==roundToken || !findMode || document.hidden) return;
+    const choose = () => gameItems[Math.floor(Math.random()*gameItems.length)];
+    if (findMode==='memory') {
+      if (!pattern.length || pattern.length===6) pattern=[choose()];
+      pattern.push(choose());
+    } else {
+      const pool=gameItems.filter(item=>item.id!==findTargetId);
+      const chosen=pool[Math.floor(Math.random()*pool.length)];
+      findTargetId=chosen.id;
+      pattern=[chosen];
+    }
+    repeatRound();
+  },delay);
 }
-function handleFindTap(item, tile, url) {
-  if (!findTargetId) return;
-  if (item.id === findTargetId) {
-    findScore++;
-    $('#find-score').textContent = `⭐ ${findScore}`;
-    $('#find-prompt').textContent = `Yay! It’s ${item.name}!`;
-    tile.classList.remove('found-burst'); void tile.offsetWidth; tile.classList.add('found-burst');
-    setTimeout(() => tile.classList.remove('found-burst'), 700);
-    stopSound();
-    playChime();
-    flash(item, url);
-    launchConfetti();
-    nextFindRound(1500);
+async function repeatRound() {
+  const token=++roundToken;
+  stopSound();
+  patternIndex=0; accepting=false; repeatButton.disabled=true;
+  const memory=findMode==='memory';
+  if (memory) {
+    for (const [index,item] of pattern.entries()) {
+      if (token!==roundToken || document.hidden) return;
+      gamePrompt.textContent='Watch '+(index+1)+' / '+pattern.length;
+      const tile=$('#grid').children[gameItems.indexOf(item)];
+      tile?.classList.add('memory-cue');
+      await playSound(item,{skipLabels:true,forceMain:true,maxSeconds:1,waitForEnd:true});
+      tile?.classList.remove('memory-cue');
+      await new Promise(resolve=>setTimeout(resolve,230));
+    }
+    if (token!==roundToken || document.hidden) return;
+    gamePrompt.textContent='Your turn · 1 / '+pattern.length;
   } else {
-    tile.classList.remove('wrong-shake'); void tile.offsetWidth; tile.classList.add('wrong-shake');
-    $('#find-prompt').textContent = 'Try another tile!';
-    const target = board.find(i => i.id === findTargetId);
-    if (target) setTimeout(() => { if (findMode && findTargetId === target.id) playSound(target, { noIndicator: true, skipLabels: true, ignoreStop: true }); }, 500);
+    gamePrompt.textContent=findMode==='family' ? 'Who is speaking?' : findMode==='animals' ? 'Which animal?' : 'Find the sound';
+    playSound(pattern[0],{noIndicator:true,skipLabels:true,forceMain:true});
   }
+  accepting=true; repeatButton.disabled=false;
 }
-$('#find-repeat').onclick = () => {
-  const target = board.find(i => i.id === findTargetId);
-  if (target) playSound(target, { noIndicator: true, skipLabels: true, ignoreStop: true });
-};
-$('#toggle-find').onclick = () => { if (findMode) { stopFindGame(); notify('Find the sound stopped.'); } else startFindGame(); };
+async function handleFindTap(item,tile,url) {
+  if (findMode==='band') {
+    if (isTilePlaying(item.id)) stopTileSound(item.id);
+    else playSound(item,{keepOthers:true,skipLabels:true,forceMain:true});
+    return;
+  }
+  if (findMode==='words') {
+    const token=++roundToken;
+    stopSound();
+    gamePrompt.textContent=item.name;
+    if (extrasFor(item).spokenLabel) await playLabelClip(item,playSequence,()=>token===roundToken);
+    else await speakDeviceLabel(item.name);
+    if (token===roundToken && !document.hidden) playSound(item,{skipLabels:true,forceMain:true});
+    return;
+  }
+  if (!accepting) return;
+  if (pattern[patternIndex]?.id!==item.id) {
+    accepting=false;
+    repeatButton.disabled=true;
+    tile.classList.remove('wrong-shake'); void tile.offsetWidth; tile.classList.add('wrong-shake');
+    gamePrompt.textContent='Listen again';
+    findTimer=setTimeout(repeatRound,650);
+    return;
+  }
+  if (++patternIndex < pattern.length) {
+    gamePrompt.textContent='Your turn · '+(patternIndex+1)+' / '+pattern.length;
+    playSound(item,{skipLabels:true,forceMain:true,maxSeconds:.6});
+    return;
+  }
+  $('#find-score').textContent='⭐ '+(++findScore);
+  gamePrompt.textContent=findMode==='memory' ? 'You got it!' : 'Yes! '+item.name;
+  tile.classList.remove('found-burst'); void tile.offsetWidth; tile.classList.add('found-burst');
+  stopSound(); playChime();
+  if (!prefs.calmMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    flash(item,url);
+    launchConfetti();
+  }
+  nextFindRound(1500);
+}
+repeatButton.onclick=repeatRound;
+$('#toggle-find').onclick=startFindGame;
+document.addEventListener('visibilitychange',()=>{
+  if (!findMode) return;
+  if (document.hidden) { roundToken++; clearTimeout(findTimer); accepting=false; }
+  else if (!repeatButton.hidden) {
+    if (pattern.length && patternIndex < pattern.length) repeatRound();
+    else nextFindRound(350);
+  }
+});
 
 /* Story / phrase builder */
 function renderStoryBar() {
@@ -756,11 +844,11 @@ async function playStoryQueue() {
   stopSound();
   try {
     for (const id of [...storyQueue]) {
-      if (!storyMode || document.hidden) break;
+      if (!storyMode || document.hidden || !$('#parents').hidden) break;
       const item = board.find(i => i.id === id);
       if (!item) continue;
-      await playSound(item, { ignoreStop: true, keepOthers: true, forceMain: true });
-      if (!storyMode || document.hidden) break;
+      await playSound(item, { ignoreStop: true, keepOthers: true, forceMain: true, waitForEnd: true });
+      if (!storyMode || document.hidden || !$('#parents').hidden) break;
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   } finally {
@@ -795,6 +883,8 @@ function setBedtimeTimer(minutes) {
       $('#moon-dot').hidden = true;
       stopSound();
       updateOutputGain();
+      if (findMode) stopFindGame();
+      if (storyMode) stopStoryMode();
       notify('Bedtime timer finished — sounds paused.');
       return;
     }
@@ -842,7 +932,7 @@ function requestDelete(item) {
 function render() {
   urls.forEach(url => URL.revokeObjectURL(url)); urls = []; renderPhotos.clear();
   applyThemePrefs();
-  const grid = $('#grid'), list = $('#edit-list'), active = activeItems(); grid.replaceChildren(); list.replaceChildren();
+  const grid = $('#grid'), list = $('#edit-list'), active = findMode ? gameItems : activeItems(); grid.replaceChildren(); list.replaceChildren();
   const span = layoutGrid(grid,active.length);
   if (beforeShuffle?.shuffled !== board) { beforeShuffle=null; $('#undo-shuffle').hidden=true; }
   updateWakeLock();
@@ -1033,7 +1123,7 @@ function renderSettingsPanel() {
   $('#pref-spoken-labels').value = prefs.spokenLabels || 'off';
   $('#pref-tts-fallback').checked = Boolean(prefs.ttsFallback);
   $('#pref-say-it-pause').checked = Boolean(prefs.sayItPause);
-  $('#toggle-find').textContent = findMode ? 'Stop game' : 'Start game';
+
   $('#toggle-story').textContent = storyMode ? 'Stop story' : 'Start story';
 
   const host = $('#preset-list'); host.replaceChildren();
@@ -1314,7 +1404,8 @@ function beginHold(event) {
   }
   $('#gear').classList.add('holding'); holdTimer = setTimeout(() => {
     cancelHold(); stopSound(); $('#flash').hidden = true; $('#parents').hidden = false; $('#gear').hidden = true; $('#play').inert = true; $('#back').focus();
-    if (findMode) $('#toggle-find').textContent = 'Stop game';
+    if (findMode) stopFindGame();
+    if (storyMode) stopStoryMode();
   }, 3000);
 }
 $('#gear').addEventListener('pointerdown', beginHold);
@@ -1323,7 +1414,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'])
 $('#gear').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); beginHold(e); } });
 $('#gear').addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancelHold(); });
 $('#gear').addEventListener('contextmenu', e => e.preventDefault());
-$('#back').onclick = () => { $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false; stopSound(); $('#gear').focus(); if (findMode) nextFindRound(500); };
+$('#back').onclick = () => { $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false; stopSound(); $('#gear').focus(); };
 $('#add').onclick = () => { showSettingsTab(settingsTab, false, true); openEditor(); };
 for (const pill of document.querySelectorAll('.source-pills button')) {
   pill.onclick = () => {

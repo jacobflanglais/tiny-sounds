@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v20">
+  <meta name="app-version" content="v21">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -99,8 +99,20 @@
           <p class="eyebrow">LITTLE WAYS TO PLAY</p>
           <h3>Play modes & feel</h3>
           <div class="find-launch">
-            <div><strong>Find the sound game</strong><p class="helper">Plays a secret sound and celebrates when little hands find the right tile. Hold the gear for 3 seconds to exit.</p></div>
-            <button id="toggle-find" type="button" class="button dark">Start game</button>
+            <div class="activity-choice">
+              <label for="activity"><strong>Learning activities</strong></label>
+              <select id="activity" aria-describedby="activity-help">
+                <option value="find">Find the sound</option>
+                <option value="memory">Sound memory</option>
+                <option value="animals">Animal matching</option>
+                <option value="words">First words</option>
+                <option value="family">Family voices</option>
+                <option value="band">Musical playground</option>
+              </select>
+              <p class="helper" id="activity-help">Listen and tap the matching sound on your play board.</p>
+              <p class="helper">Hold the gear for 3 seconds to finish. Your board stays the same.</p>
+            </div>
+            <button id="toggle-find" type="button" class="button dark">Start activity</button>
           </div>
           <div class="find-launch story-launch">
             <div><strong>Story / phrase builder</strong><p class="helper">Tap 2–3 tiles to line them up, then hit Play to hear them in sequence like a mini-story.</p></div>

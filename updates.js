@@ -18,7 +18,8 @@ async function setupOffline() {
     banner.hidden = !ready() && !installing && !applying;
     button.hidden = !ready() || applying;
     button.disabled = applying;
-    check.disabled = checking || applying || Boolean(installing) || !navigator.onLine;
+    check.textContent = applying ? 'Updating…' : ready() ? 'Update now' : installing ? 'Downloading…' : checking ? 'Checking…' : 'Check for updates';
+    check.disabled = checking || applying || Boolean(installing) || (!ready() && !navigator.onLine);
     label.textContent = applying ? 'Applying update…' : ready() ? 'A new version is ready.' : 'Downloading Tiny Sounds…';
     if (!storageOK) return report('Storage unavailable. Changes cannot be saved');
     report(message || (applying ? 'Updating…' : ready() ? 'Update ready' : !navigator.onLine ?
@@ -87,7 +88,12 @@ async function setupOffline() {
     else maybeApply();
   });
   button.onclick = apply;
-  check.onclick = checkNow;
+  check.onclick = async () => {
+    if (ready()) return apply();
+    await checkNow();
+    if (ready() || registration?.installing) $('#parents').scrollTop = 0;
+    else notify(status.textContent);
+  };
   try {
     registration = await sw.register('./sw.js', {updateViaCache:'none'});
     registration.addEventListener('updatefound', observe);

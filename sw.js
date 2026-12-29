@@ -1,12 +1,12 @@
 'use strict';
 // Scope-specific caches allow multiple GitHub Pages projects on one origin.
 const PREFIX = `tiny-sounds-${new URL(self.registration.scope).pathname}-`;
-const VERSION = 'v20';
+const VERSION = 'v21';
 const CACHE = PREFIX + VERSION;
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './clip-tools.js', './updates.js', './catalog.js', './bonus-sounds.js', './board-sync.js', './sync.js', './sync-config.js', './vendor/supabase.js', './vendor/LICENSE-supabase', './demo-sounds.js', './SOUND-CREDITS.md', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('message', event => {
-  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });
 self.addEventListener('install', event => {
   // Keep the previous worker in control until the app can safely switch.
