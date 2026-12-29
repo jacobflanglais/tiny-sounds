@@ -152,4 +152,28 @@ h2 #count{display:inline-block;white-space:nowrap}
 .parent-screen{scroll-padding-top:230px}
 #panel-settings,#panel-library,#panel-play,#panel-custom{padding-top:6px}
 
+/* Story / phrase builder */
+.story-launch{background:#e2ece7;margin-top:0}
+.story-bar{gap:8px;padding:6px 8px}
+.story-queue{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow-x:auto;font-size:13px;font-weight:600;color:var(--muted);padding-left:6px}
+.story-chip{flex:none;display:inline-flex;align-items:center;gap:4px;background:var(--tile-color);border:1px solid #0000001a;border-radius:100px;padding:4px 10px;font-size:12px;font-weight:700;color:var(--ink)}
+.story-actions{display:flex;align-items:center;gap:6px;flex:none}
+.story-clear{background:none;color:var(--muted);font-size:12px;font-weight:650;padding:6px 8px}
+.story-clear:disabled,.find-pill:disabled{opacity:.45;cursor:default}
+
+/* Print-to-card sheet */
+.print-sheet{display:none}
+@media print{
+  @page{margin:12mm}
+  body{overflow:visible!important;background:#fff!important}
+  #play,#gear,#flash,#confetti,#notice,#parents,dialog{display:none!important}
+  .print-sheet{display:grid!important;grid-template-columns:repeat(3,1fr);gap:10mm;padding:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .print-card{break-inside:avoid;border:2px dashed #9aa39b;border-radius:16px;background:var(--tile-color);aspect-ratio:1/1.08;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px;overflow:hidden}
+  .print-card .tile-emoji{font-size:54pt;line-height:1.1;filter:none}
+  .print-card img{width:100%;height:72%;object-fit:contain;border-radius:10px}
+  .print-card img.framed{object-fit:cover}
+  .print-card span:last-child{font-size:14pt;font-weight:700;color:#263e34;text-align:center}
+}
+
+
 

@@ -13,7 +13,8 @@ const DEFAULT_PREFS = Object.freeze({
   highContrast: false,
   maxVolume: 0.65,
   spokenLabels: 'off',
-  ttsFallback: false
+  ttsFallback: false,
+  sayItPause: false
 });
 
 let db, boardRevision = 0, board = [], urls = [], initialized = false, storageOK = false;
@@ -30,6 +31,7 @@ let recorder = null, recorderTarget = null, stream = null, recordTimer, recordSt
 let saving = false, busyBoard = false, deleteId = null;
 let settingsTab = 'play', swapTarget = null;
 let findMode = false, findTargetId = null, findScore = 0, findTimer = null;
+let storyMode = false, storyQueue = [], storyPlaying = false;
 let bedtimeEndsAt = 0, bedtimeInterval = null;
 let swRegistration = null, waitingWorker = null, hadController = Boolean(navigator.serviceWorker?.controller), refreshingApp = false;
 let currentWaveformBuffer = null;
@@ -216,9 +218,18 @@ function updateOutputGain() {
     output.gain.setTargetAtTime(targetOutputGain(), audioContext.currentTime, 0.08);
   } catch { output.gain.value = targetOutputGain(); }
 }
+function setAudioSession(type) {
+  try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {}
+}
+function releaseAudioSession() {
+  try { if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } } catch {}
+  setAudioSession('ambient');
+  if (audioContext && audioContext.state !== 'closed' && audioContext.state !== 'suspended') {
+    audioContext.suspend().catch(() => {});
+  }
+}
 function audioEngine() {
   if (audioContext) return audioContext;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error('Audio playback is not supported in this browser.');
   audioContext = new Audio();
@@ -414,6 +425,7 @@ async function playSound(item, opts = {}) {
       const base = key.split(':')[0];
       if (!keep.has(base)) buffers.delete(key);
     }
+    setAudioSession('playback');
     const context = audioEngine();
     const resume = context.state === 'running' ? null : context.resume();
     if (!prefs.chordMode && !opts.keepOthers) stopSound();
@@ -438,9 +450,11 @@ async function playSound(item, opts = {}) {
     if (resume) await resume;
     if (!isCurrentSeq() || document.hidden) return;
 
+    const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     if (useLabel && prefs.spokenLabels === 'before') {
       await playLabelClip(item, sequence, isCurrentSeq);
       if (!isCurrentSeq() || document.hidden) return;
+      if (prefs.sayItPause) { await pause(900); if (!isCurrentSeq() || document.hidden) return; }
     }
     let buffer = opts.overrideBuffer || cached;
     if (!buffer) {
@@ -452,6 +466,7 @@ async function playSound(item, opts = {}) {
       startBufferWithGain(context, buffer, { ...playOpts, onDone: resolve });
     });
     if (useLabel && prefs.spokenLabels === 'after' && isCurrentSeq() && !document.hidden) {
+      if (prefs.sayItPause) { await pause(900); if (!isCurrentSeq() || document.hidden) return; }
       await playLabelClip(item, sequence, isCurrentSeq);
     }
   } catch { notify('This sound could not play. Open parent controls to record it again.'); }
@@ -510,6 +525,7 @@ function launchConfetti() {
 function startFindGame() {
   const active = activeItems();
   if (active.length < 2) { notify('Put at least 2 sounds on the play screen to play Find the sound.'); return; }
+  if (storyMode) stopStoryMode();
   findMode = true; findScore = 0; findTargetId = null;
   $('#find-bar').hidden = false;
   $('#find-score').textContent = `⭐ ${findScore}`;
@@ -563,6 +579,70 @@ $('#find-repeat').onclick = () => {
   if (target) playSound(target, { noIndicator: true, skipLabels: true, ignoreStop: true });
 };
 $('#toggle-find').onclick = () => { if (findMode) { stopFindGame(); notify('Find the sound stopped.'); } else startFindGame(); };
+
+/* Story / phrase builder */
+function renderStoryBar() {
+  const host = $('#story-queue'); host.replaceChildren();
+  if (!storyQueue.length) {
+    host.textContent = 'Tap 2–3 tiles to build a story';
+  } else {
+    storyQueue.forEach((id, idx) => {
+      const item = board.find(i => i.id === id);
+      if (!item) return;
+      const chip = document.createElement('span'); chip.className = 'story-chip';
+      chip.style.setProperty('--tile-color', effectiveColor(item));
+      chip.textContent = `${effectiveEmoji(item)} ${item.name}`;
+      if (idx > 0) { const arrow = document.createElement('span'); arrow.textContent = '→'; arrow.style.opacity = '.5'; host.append(arrow); }
+      host.append(chip);
+    });
+  }
+  $('#story-play').disabled = storyPlaying || storyQueue.length < 1;
+  $('#story-clear').disabled = storyPlaying || storyQueue.length === 0;
+}
+function startStoryMode() {
+  if (!activeItems().length) { notify('Put at least 1 sound on the play screen first.'); return; }
+  if (findMode) stopFindGame();
+  storyMode = true; storyQueue = []; storyPlaying = false;
+  $('#story-bar').hidden = false;
+  $('#toggle-story').textContent = 'Stop story';
+  $('#parents').hidden = true; $('#gear').hidden = false; $('#play').inert = false;
+  stopSound();
+  renderStoryBar();
+}
+function stopStoryMode() {
+  storyMode = false; storyQueue = []; storyPlaying = false;
+  $('#story-bar').hidden = true;
+  $('#toggle-story').textContent = 'Start story';
+}
+function handleStoryTap(item) {
+  if (storyPlaying) return;
+  if (storyQueue.length >= 3) storyQueue.shift();
+  storyQueue.push(item.id);
+  renderStoryBar();
+  playSound(item, { ignoreStop: true });
+}
+async function playStoryQueue() {
+  if (storyPlaying || !storyQueue.length) return;
+  storyPlaying = true;
+  renderStoryBar();
+  stopSound();
+  try {
+    for (const id of [...storyQueue]) {
+      if (!storyMode || document.hidden) break;
+      const item = board.find(i => i.id === id);
+      if (!item) continue;
+      await playSound(item, { ignoreStop: true, keepOthers: true, forceMain: true });
+      if (!storyMode || document.hidden) break;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  } finally {
+    storyPlaying = false;
+    renderStoryBar();
+  }
+}
+$('#story-play').onclick = () => playStoryQueue();
+$('#story-clear').onclick = () => { stopSound(); storyQueue = []; renderStoryBar(); };
+$('#toggle-story').onclick = () => { if (storyMode) { stopStoryMode(); notify('Story builder stopped.'); } else startStoryMode(); };
 
 /* Bedtime auto-quiet timer */
 function setBedtimeTimer(minutes) {
@@ -661,6 +741,7 @@ function render() {
     const triggerTap = (event) => {
       animateTileTap(tile, event);
       if (findMode) { handleFindTap(item, tile, url); return; }
+      if (storyMode) { handleStoryTap(item); return; }
       const wasPlaying = prefs.tapAgainToStop && isTilePlaying(item.id);
       if (!wasPlaying) flash(item, url);
       playSound(item, { fromTile: true });
@@ -761,7 +842,9 @@ function renderSettingsPanel() {
   $('#max-volume-val').textContent = `${$('#pref-max-volume').value}%`;
   $('#pref-spoken-labels').value = prefs.spokenLabels || 'off';
   $('#pref-tts-fallback').checked = Boolean(prefs.ttsFallback);
+  $('#pref-say-it-pause').checked = Boolean(prefs.sayItPause);
   $('#toggle-find').textContent = findMode ? 'Stop game' : 'Start game';
+  $('#toggle-story').textContent = storyMode ? 'Stop story' : 'Start story';
 
   const host = $('#preset-list'); host.replaceChildren();
   for (const p of TinyLibrary.presets) {
@@ -906,7 +989,8 @@ for (const [id, key] of [
   ['pref-chord-mode', 'chordMode'],
   ['pref-calm-mode', 'calmMode'],
   ['pref-high-contrast', 'highContrast'],
-  ['pref-tts-fallback', 'ttsFallback']
+  ['pref-tts-fallback', 'ttsFallback'],
+  ['pref-say-it-pause', 'sayItPause']
 ]) {
   $('#' + id).onchange = async (e) => { prefs[key] = Boolean(e.target.checked); if (key === 'chordMode' && !prefs.chordMode) stopSound(); await persistPrefs(); };
 }
@@ -919,6 +1003,22 @@ $('#pref-max-volume').oninput = (e) => {
 $('#pref-max-volume').onchange = () => persistPrefs();
 $('#pref-spoken-labels').onchange = async (e) => { prefs.spokenLabels = e.target.value; await persistPrefs(); };
 $('#pref-bedtime').onchange = (e) => setBedtimeTimer(e.target.value);
+
+/* Print-to-card export */
+$('#print-cards').onclick = () => {
+  const active = activeItems();
+  if (!active.length) { notify('Add at least one sound to the play screen to print cards.'); return; }
+  const sheet = $('#print-sheet'); sheet.replaceChildren();
+  for (const item of active) {
+    const card = document.createElement('div'); card.className = 'print-card';
+    card.style.setProperty('--tile-color', effectiveColor(item));
+    const vis = visual(item, photoFor(item));
+    const label = document.createElement('span'); label.textContent = item.name;
+    card.append(vis, label);
+    sheet.append(card);
+  }
+  window.print();
+};
 
 /* Export & import offline board backup (.json) */
 function blobToDataURL(blob) {
@@ -1379,9 +1479,9 @@ $('#confirm-delete').onclick = async () => {
 };
 $('#delete-dialog').addEventListener('cancel', e => { if (busyBoard) e.preventDefault(); });
 window.addEventListener('resize', () => { if (initialized) render(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelHold(); stopSound(); if (recorder?.state === 'recording') stopRecording(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelHold(); stopSound(); releaseAudioSession(); if (recorder?.state === 'recording') stopRecording(); } });
 window.addEventListener('pagehide', () => {
-  cancelHold(); stopSound(); editorSession++; cleanupRecording(); photoPending = false;
+  cancelHold(); stopSound(); releaseAudioSession(); editorSession++; cleanupRecording(); photoPending = false;
   if (draft) {
     $('#record').disabled = saving; $('#save').disabled = saving; $('#record').classList.remove('recording');
     $('#record-label').textContent = 'Record sound'; $('#record-time').textContent = 'Up to 15 seconds'; $('#preview').hidden = !draft.audio;

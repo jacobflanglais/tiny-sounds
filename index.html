@@ -27,6 +27,13 @@
       <span id="find-prompt" class="find-prompt" role="status" aria-live="polite">Find the sound!</span>
       <span id="find-score" class="find-score" aria-label="Score">⭐ 0</span>
     </div>
+    <div id="story-bar" class="find-bar story-bar" hidden>
+      <div id="story-queue" class="story-queue" role="status" aria-live="polite">Tap 2–3 tiles to build a story</div>
+      <div class="story-actions">
+        <button id="story-play" type="button" class="find-pill" disabled>▶ Play</button>
+        <button id="story-clear" type="button" class="story-clear" aria-label="Clear story" disabled>Clear</button>
+      </div>
+    </div>
     <div id="grid" class="sound-grid"></div>
     <span id="moon-dot" class="moon-dot" aria-hidden="true" hidden>🌙</span>
   </main>
@@ -34,6 +41,7 @@
   <div id="flash" aria-hidden="true" hidden></div>
   <div id="confetti" class="confetti" aria-hidden="true" hidden></div>
   <p id="notice" class="notice" role="status" hidden></p>
+  <section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
 
   <section id="parents" class="parent-screen" aria-label="Parent controls" hidden>
     <div class="parent-wrap">
@@ -77,6 +85,10 @@
             <div><strong>Find the sound game</strong><p class="helper">Plays a secret sound and celebrates when little hands find the right tile. Hold the gear for 3 seconds to exit.</p></div>
             <button id="toggle-find" type="button" class="button dark">Start game</button>
           </div>
+          <div class="find-launch story-launch">
+            <div><strong>Story / phrase builder</strong><p class="helper">Tap 2–3 tiles to line them up, then hit Play to hear them in sequence like a mini-story.</p></div>
+            <button id="toggle-story" type="button" class="button dark">Start story</button>
+          </div>
           <div class="toggle-grid">
             <label class="setting-toggle"><input id="pref-tap-feedback" type="checkbox"><span><strong>Playful bounce & wave rings</strong><small>Gentle tile pop and expanding ring when tapped.</small></span></label>
             <label class="setting-toggle"><input id="pref-fullscreen-flash" type="checkbox"><span><strong>Full-screen pop on tap</strong><small>Briefly flash the tapped icon across the whole screen.</small></span></label>
@@ -115,17 +127,19 @@
                 <option value="after">Speak after the sound</option>
               </select>
               <label class="play-checkbox compact"><input id="pref-tts-fallback" type="checkbox"> Use device voice when no label is recorded</label>
+              <label class="play-checkbox compact"><input id="pref-say-it-pause" type="checkbox"> Pause between label & sound (“Say it with me”)</label>
             </div>
           </div>
         </div>
 
         <div class="settings-block">
           <p class="eyebrow">OFFLINE BACKUP</p>
-          <h3>Export & import board</h3>
-          <p class="helper">Save your whole board, custom recordings, photos, presets, and settings to one file — no sign-in needed.</p>
+          <h3>Export, import & print</h3>
+          <p class="helper">Save your whole board, custom recordings, photos, presets, and settings to one file — or print matching cut-out cards.</p>
           <div class="sync-actions">
             <button id="export-board" type="button" class="button dark">Export backup (.json)</button>
             <button id="import-board" type="button" class="button light">Import backup</button>
+            <button id="print-cards" type="button" class="button light">Print cards</button>
             <input id="import-file" type="file" accept="application/json,.json" hidden>
           </div>
           <p id="backup-status" class="helper" role="status"></p>
