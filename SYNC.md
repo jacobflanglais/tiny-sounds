@@ -2,6 +2,12 @@
 
 Tiny Sounds uses Supabase Auth, the `tiny_sound_boards` table, the private `tiny-sounds-media` bucket and helper functions in `tiny_sounds_private`.
 
+## Backend isolation
+
+The hosted project uses `public.tiny_sound_boards` as its only public application table. Board ownership references Supabase Auth directly. Signup does not create a separate profile or copy an email address into an application table.
+
+The one-time hosted migration `retire_legacy_app_backend` removed the previous application's 15 public tables, signup trigger and two helper functions. It verified row counts before removal. Data-only snapshots remain in `retired_app_archive` with row-level security and no grants to anonymous, authenticated or service roles. Never expose this schema through the Data API. The archive contains no live triggers or foreign keys and is independent of Tiny Sounds backups. This retirement operation is specific to the hosted project and should not be replayed on fresh installations.
+
 ## Parent flow
 
 Hold the gear for three seconds and open **Account & sync**. Use the same account on each device. Photos, recordings, extra clips, spoken labels, tile customization, favorites, preferences, user presets, ordering and active selection sync together. Session timers stay local. Anonymous local play remains available.
