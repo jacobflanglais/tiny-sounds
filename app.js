@@ -267,14 +267,14 @@ const syncAdapter = {
       tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   },
-  async markUploaded(uploadedRevision, owner, remoteRevision, base) {
+  async markUploaded(uploadedRevision, owner, remoteRevision, base, editor) {
     await new Promise((resolve, reject) => {
       const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state'); let next, stale;
       const revision = store.get('revision');
       revision.onsuccess = () => {
         stale = (revision.result || 0) !== boardRevision;
         if (stale) return;
-        next = { owner, remoteRevision, base, lastSync: Date.now(), dirty: (revision.result || 0) !== uploadedRevision };
+        next = { owner, editor, remoteRevision, base, lastSync: Date.now(), dirty: (revision.result || 0) !== uploadedRevision };
         store.put(next, 'sync-meta');
       };
       tx.oncomplete = () => { if (stale) reject(Object.assign(new Error('Another window changed this board. Reopen this window before syncing again.'), { code: 'LOCAL_STALE' })); else { syncMeta = next; resolve(); } }; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
@@ -792,7 +792,18 @@ function animateTileTap(tile, event) {
 function flash(item, url) {
   if (!prefs.fullScreenFlash || prefs.calmMode || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const el = $('#flash');
-  el.replaceChildren(visual(item, url));
+  const focus = document.createElement('div');
+  focus.className='flash-focus';
+  const picture=visual(item,url);
+  if (url) {
+    // Match the tile crop without stretching a small photo across the display.
+    picture.onload=()=>{
+      const zoom=extrasFor(item).photoFrame?.zoom || 1;
+      focus.style.maxWidth=Math.min(picture.naturalWidth,picture.naturalHeight)/(zoom*devicePixelRatio)+'px';
+    };
+  }
+  focus.append(picture);
+  el.replaceChildren(focus);
   el.style.setProperty('--tile-color', effectiveColor(item));
   el.hidden = false; clearTimeout(flashTimer);
   flashTimer = setTimeout(() => { el.hidden = true; el.replaceChildren(); }, 360);
@@ -1843,6 +1854,9 @@ function beginHold(event) {
   }, 3000);
 }
 $('#gear').addEventListener('pointerdown', beginHold);
+$('#gear').addEventListener('click', () => {
+  if ($('#parents').hidden && !$('#gate').open) notify('Press and hold the gear for 3 seconds to open Grownups.');
+});
 $('#gear').addEventListener('pointermove', e => { if (holdOrigin && Math.hypot(e.clientX - holdOrigin.x, e.clientY - holdOrigin.y) > 16) cancelHold(); });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) $('#gear').addEventListener(type, cancelHold);
 $('#gear').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); beginHold(e); } });
@@ -2145,6 +2159,7 @@ $('#clip-file').onchange = async e => {
   const file=e.target.files[0], session=editorSession;
   e.target.value='';
   if (!file || recordingPending || !draft) return;
+  if (/\.aiff?c?$/i.test(file.name)) return editorError('AIFF isn’t supported. Choose WAV, MP3 or M4A instead.');
   stopSound(); editorError(); recordingPending=true;
   $('#save').disabled=$('#takes').disabled=$('#import-clip').disabled=true;
   $('#import-clip').textContent='Reading audio…';
@@ -2319,10 +2334,10 @@ async function choosePhoto(event) {
   try {
     if (file.size > 20 * 1024 * 1024) throw new Error('Choose a photo smaller than 20 MB.');
     imageURL = URL.createObjectURL(file); const image = new Image(); image.src = imageURL; await image.decode();
-    const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f6f2e9'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85)); if (!blob) throw new Error('This photo could not be processed. Try another photo.');
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .9)); if (!blob) throw new Error('This photo could not be processed. Try another photo.');
     if (session !== editorSession) return;
     let frame = {zoom:1,x:0,y:0};
     if (window.FaceDetector) {

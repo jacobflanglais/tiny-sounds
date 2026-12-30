@@ -7,13 +7,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v30">
+  <meta name="app-version" content="v31">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./design.css">
+  <script src="./ios-return.js"></script>
   <script src="./demo-sounds.js" defer></script>
   <script src="./bonus-sounds.js" defer></script>
   <script src="./catalog.js" defer></script>
@@ -236,6 +237,18 @@
         <p class="helper">Last 50 play taps, newest first. Only saved on this device.</p>
         <ol id="recent-list"></ol><button id="clear-recent" class="button light">Clear this player’s history</button>
       </dialog>
+      <dialog id="editors" aria-labelledby="editors-title">
+        <div class="dialog-heading"><h2 id="editors-title">Family editors</h2><button type="button" class="icon-button" id="editors-close" aria-label="Close family editors">×</button></div>
+        <p class="helper">Invite someone you trust to edit your own board. Editors can see, change and delete sounds, photos, recordings and shared settings. Removing someone stops future access. Copies already saved on devices remain.</p>
+        <form id="invite-editor">
+          <label for="editor-address" class="field-label">Their Tiny Sounds sign-in email</label>
+          <input type="email" id="editor-address" autocomplete="off" required maxlength="254" placeholder="name@example.com">
+          <button type="submit" class="button dark">Invite to my board</button>
+        </form>
+        <p class="helper">No email is sent. Ask them to open Account → Family editors within seven days. Once accepted, access lasts until removed.</p>
+        <p id="editors-status" role="status"></p>
+        <div id="editors-list"></div>
+      </dialog>
       <dialog id="family" aria-labelledby="family-title">
         <div class="dialog-heading"><h2 id="family-title">Family sharing</h2><button id="close-family" class="icon-button" aria-label="Close sharing">×</button></div>
         <p>Copy a private link for a trusted adult. Anyone with the link can use it until it expires or you revoke it.</p>
@@ -251,11 +264,11 @@
         <p id="sync-status" role="status">Sign in to carry your buttons between devices.</p>
         <p id="sync-last" class="helper"></p>
         <form id="sync-login" class="sync-login">
-          <p class="helper">Sign in on your own devices to sync this board, photos, recordings and settings. For someone else’s voice, use Family sharing to invite a recording without sharing your password.</p>
+          <p class="helper">Sign in on your own devices to sync this board, photos, recordings and settings. For someone else’s voice, use Guest links to invite a recording without sharing your password.</p>
           <div class="sync-fields"><div><label class="field-label" for="sync-email">Email</label><input id="sync-email" type="email" autocomplete="username" required placeholder="you@example.com"></div><div><label class="field-label" for="sync-password">Password</label><input id="sync-password" type="password" autocomplete="current-password" required minlength="8" placeholder="Your password"></div></div>
           <div class="sync-actions"><button id="sync-sign-in" class="button dark" type="submit">Sign in & sync</button><button id="sync-sign-up" class="button light" type="button">Create account</button><button id="sync-google" class="button light" type="button">Continue with Google</button><button id="sync-forgot" class="text-button" type="button">Forgot password?</button></div>
         </form>
-        <div id="sync-connected" hidden><p id="sync-account" class="helper"></p><div class="sync-actions"><button id="open-family" class="button light">Family sharing</button><button id="sync-now" class="button dark">Sync now</button><button id="sync-sign-out" class="text-button">Sign out on this device</button></div></div>
+        <div id="sync-connected" hidden><p id="sync-account" class="helper"></p><div class="sync-actions"><button id="editors-open" class="button light">Family editors</button><button id="open-family" class="button light">Guest links</button><button id="sync-now" class="button dark">Sync now</button><button id="sync-sign-out" class="text-button">Sign out on this device</button></div></div>
         <form id="sync-recovery" hidden><label class="field-label" for="sync-new-password">Choose a new password</label><input id="sync-new-password" type="password" minlength="10" autocomplete="new-password" required><button class="button dark" type="submit">Save new password</button></form>
         <div id="sync-conflict" class="sync-conflict" hidden><h3>Which board should this account keep?</h3><p id="sync-conflict-message"></p><div id="sync-differences"></div><p class="helper">The other version will be saved on this device as a backup. This choice applies to your signed-in devices.</p><div class="sync-actions"><button id="sync-use-local" class="button dark">Use this device’s board</button><button id="sync-use-cloud" class="button light">Use account board</button></div></div>
         <p id="sync-error" class="form-error" role="alert" hidden></p>
@@ -274,7 +287,7 @@
       <dialog id="privacy" aria-labelledby="privacy-title">
         <div class="dialog-heading"><h2 id="privacy-title">Privacy &amp; data</h2><button id="close-privacy" class="icon-button" aria-label="Close privacy">×</button></div>
         <p>Use nicknames. Only add photos and recordings you have permission to use. Your sounds, player settings and recent backups stay on this device. Insights stay local and can be cleared from Play.</p>
-        <p>Signing in sends boards, photos, recordings, presets and player settings to private account storage. Signing out keeps local copies. Family links are optional. Anyone with the link can listen to a shared snapshot or contribute one recording. Revoke links in Family sharing.</p>
+        <p>Signing in sends boards, photos, recordings, presets and player settings to private account storage. Signing out keeps local copies. Family editors can view, edit and delete shared content until removed. Saved copies remain on their devices. Guest links are optional. Anyone with the link can listen to a shared snapshot or contribute one recording. Revoke links in Family sharing.</p>
         <p>Microphone and camera access are requested when you use them. Backup files contain your recordings and photos. Keep them private. No ads or third-party tracking.</p>
         <p>Uninstalling or clearing app data may erase local content. Export a backup first.</p>
         <details><summary>Sound credits</summary><div id="credits"></div></details>
@@ -347,12 +360,12 @@
       <p id="record-help" class="helper">A woof, a hello, a little giggle. Make it yours.</p>
       <details id="import-options">
         <summary>Import audio or video</summary>
-        <p class="helper">Video becomes sound only. Choose where to start and we’ll extract up to 15 seconds of audio. No video or images are saved. Preview and trim before saving.</p>
+        <p class="helper">Choose WAV, MP3, M4A or MP4/MOV with AAC audio. AIFF isn’t supported. Video becomes sound only. Choose where to start and we’ll extract up to 15 seconds of audio. No video or images are saved. Preview and trim before saving.</p>
         <div class="take-tools">
           <label class="mini-label" for="import-start">File start (seconds)</label>
           <input type="number" inputmode="decimal" id="import-start" min="0" step="any" value="0">
           <button type="button" id="import-clip" class="button light">Choose file</button>
-          <input id="clip-file" type="file" accept="audio/*,video/*" hidden>
+          <input id="clip-file" type="file" accept=".wav,.mp3,.m4a,.mp4,.mov,audio/wav,audio/mpeg,audio/mp4,video/mp4,video/quicktime" hidden>
         </div>
         <p class="helper" id="import-status" role="status">Choose a file under 25 MB.</p>
       </details>

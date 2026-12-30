@@ -65,6 +65,71 @@ def check(page, url, site):
     print('v21 to', version, 'and offline reload passed')
 
 
+def shared_board(p, url):
+    """Exercise the bundled SDK with isolated login and board responses."""
+    import urllib.parse
+    actor = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'
+    owner = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'
+    boards = {}
+    calls = []
+
+    def route(r):
+        req = r.request
+        url = req.url
+        body = req.post_data_json if req.method == 'POST' else {}
+        if '/token' in url:
+            assert 'auth_code' in body and len(body['code_verifier']) >= 43
+            val = dict(user=dict(id=actor, email='test@example.invalid'), access_token='mock', refresh_token='test', token_type='bearer', expires_in=3600)
+        elif 'tiny_sound_boards' in url:
+            target = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['user_id'][0].split('.')[-1]
+            val = [boards[target]] if target in boards else []
+        elif 'tiny_editors' in url:
+            val = [dict(id='one', email='parent@example.invalid', accepted=body['action'] == 'accept', owner=owner)]
+        elif 'tiny_sounds_save_board' in url or 'tiny_save_shared' in url:
+            target = body.get('v_user', actor)
+            calls.append(target)
+            val = boards[target] = dict(items=body['p_items'], revision=1 + body['p_expected_revision'], updated_at='2026-12-28T00:00:00Z')
+        else:
+            val = []
+        r.fulfill(json=val, headers={'Access-Control-Allow-Origin': '*'})
+    p.set_default_timeout(30000)
+    p.route('**/*.supabase.co/**', route)
+    p.on('dialog', lambda d: d.accept())
+    p.goto(url)
+    p.wait_for_selector('.sound-tile')
+    p.click('#gear')
+    assert '3 seconds' in p.inner_text('#notice')
+    p.evaluate('enterParentMode();window.Capacitor={Plugins:{GoogleLogin:{open:async ({challenge})=>({code:challenge})}}}')
+    p.click('#open-account')
+    p.click('#sync-google')
+
+    def poll(check):
+        for _ in range(120):
+            if p.evaluate(check):
+                return
+            p.wait_for_timeout(100)
+        raise Exception(check, p.text_content('#sync-error'), p.text_content('#editors-status'))
+    poll('syncMeta.remoteRevision===1')
+    print('Google mocked login success')
+    boards[owner] = {**boards[actor], 'revision': 8}
+    p.click('#editors-open')
+    p.get_by_text('Accept invitation', exact=True).click()
+    p.get_by_text('Open board', exact=True).click()
+    poll('syncMeta.remoteRevision===8')
+    p.evaluate('prefs.calmMode=true;persistProfile()')
+    poll('syncMeta.remoteRevision===9')
+    assert calls == [actor, owner]
+    p.reload()
+    p.wait_for_selector('.sound-tile')
+    poll('!!syncMeta.editor')
+    p.evaluate('enterParentMode()')
+    p.click('#open-account')
+    p.click('#editors-open')
+    p.get_by_text('Open my board', exact=True).click()
+    poll('syncMeta.remoteRevision===1')
+    print('Shared switch, edit, reload and return passed')
+
+
 def native(page, url):
     page.goto(url)
     page.wait_for_load_state("networkidle")
@@ -164,6 +229,7 @@ def native(page, url):
     assert page.is_visible('#import-start')
     page.click('#import-options summary')
     page.fill('#name', 'steam train')
+    assert page.locator('#emoji-input').evaluate('el=>getComputedStyle(el).webkitTextFillColor') == 'rgb(34, 59, 48)'
     page.fill('#emoji-input','goose')
     assert page.input_value('#emoji-input') == 'GOO'
     page.fill('#emoji-input','')
@@ -274,7 +340,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     base = f'http://127.0.0.1:{server.server_port}'
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
-    for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',))]:
+    for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',))]:
         context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
         tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))

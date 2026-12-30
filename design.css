@@ -352,3 +352,18 @@ dialog[open]{overscroll-behavior:none}
 #editor .record-area,#editor .sub-section-head,#editor .photo-btn-row{min-width:0;flex-wrap:wrap}
 #editor .photo-btn-row:has(#record-meter),#editor .sub-section-head:has(#record-meter){width:100%}
 #editor .record-area:has(#record-meter),#editor .sub-section-head:has(#record-meter){display:flex;flex-wrap:wrap}
+
+/* Limit bitmap magnification while keeping a full-screen color response. */
+#flash .flash-focus{display:grid;place-items:center;width:min(72vmin,540px);aspect-ratio:1;overflow:hidden;border-radius:26%;position:relative}
+#flash .flash-focus img{position:absolute;inset:0;object-fit:cover}
+#flash .flash-focus img.ink-layer{object-fit:contain}
+#flash .tile-emoji{font-size:min(45vmin,124px);line-height:1.1;filter:none}
+#flash .tile-emoji.initials{font-size:min(26vmin,132px)}
+#flash .tile-symbol{width:min(50vmin,320px);height:auto}
+#editor #emoji-input,#editors input{color:#223b30;-webkit-text-fill-color:#223b30;caret-color:#223b30;background:#fffdf8;border:1px solid #819284;border-radius:12px;font-size:16px;padding:12px}
+#editor #emoji-input::placeholder,#editors input::placeholder{color:#59685b;-webkit-text-fill-color:#59685b;opacity:1}
+#invite-editor,#editors-list{display:grid;gap:10px}
+#invite-editor input{width:100%;min-width:0}
+#editors-list section{border-top:1px solid var(--line);padding:14px 0;display:flex;gap:8px;flex-wrap:wrap}
+#editors-list strong{width:100%;overflow-wrap:anywhere}
+#editors-status{font-weight:600}

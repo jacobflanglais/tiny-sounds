@@ -17,7 +17,7 @@ function setupOffline(){
   $('#backup-actions').append(previous);
   const help=document.createElement('p');
   help.className='helper';
-  help.textContent='Use your Tiny Sounds email and password. For password resets, open the web app in Safari.';
+  help.textContent='Signed up with Google? Choose Continue with Google here too. For password resets, open the web app in Safari.';
   $('#sync-login').append(help);
   $('#offline-status').textContent='Tiny Sounds for iOS · '+document.querySelector('meta[name="app-version"]').content;
 }

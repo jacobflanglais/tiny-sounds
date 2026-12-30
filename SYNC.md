@@ -56,3 +56,11 @@ Apply the extra media migration in `supabase/migrations` before deploying to a n
 ## Verification
 
 Live backend tests use disposable accounts, two isolated browser contexts for one account, and another context for a different account. Coverage includes photo/audio transfer, offline reload and playback, queued edits, conflict selection and backup restore, stale revision rejection, unauthorized board/media reads, and protection of referenced files from deletion. Test credentials remain in ignored local work files and are removed after testing.
+
+## Family editors and Google login in v31
+
+Apply the editors migration after the extra-media migration. Run `supabase/tests/editors.sql` to check membership and storage access with temporary accounts in a rolled-back transaction. Only verified email owners can accept a pending invitation. Expiry applies to pending invitations. Editors may leave or the owner may remove them. Both actions revoke future server access. The owner manages other editors. Membership does not grant access to other boards.
+
+Each device retains one active board. Open **Account → Family editors** to switch. A switch backs up the current board locally before loading a different board. Edits sync to the selected owner’s board, including player settings. Only the owner cleans up unreferenced uploads. Revocation cannot erase downloaded data or exported backups.
+
+The iOS app uses ASWebAuthenticationSession and the existing production HTTPS redirect. Publish the website including ios-return.js before testing. The app holds the PKCE verifier, the system browser forwards a short-lived authorization code to the requesting app, and Supabase exchanges it for a session. Changing the production origin requires updating the native login URL, redirect script, native web root and Supabase allowlist together.

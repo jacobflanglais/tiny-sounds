@@ -19,17 +19,90 @@ window.TinySoundsSync = (() => {
     if(err?.status===401 || /JWT|refresh token|session|sign in/i.test(err?.message || '')) return 'Please sign in again to continue syncing. Your local board is safe.';
     return err?.message || 'Could not sync. Your board is still saved on this device.';
   }
+  // Persist the selected board with its local revision, scoped to the signed-in editor.
+  function boardOwner() {
+    const actor=session?.user.id;
+    if(!actor)return null;
+    const meta=adapter.snapshot().meta;
+    return meta.editor===actor ? meta.owner : actor;
+  }
+  const shared=()=>Boolean(session && boardOwner()!==session.user.id);
+  const editorId=owner=>owner===session.user.id ? undefined : session.user.id;
+
+  async function switchBoard(owner,label) {
+    if(running || !session || offline() || isLocalBusy())return showMembershipError('Finish editing and connect before switching.');
+    const snap=adapter.snapshot(), gen=generation;
+    if(snap.meta.dirty && !shared())return showMembershipError('Sync your changes before switching boards.');
+    if(!confirm('Open '+label+'? This replaces the board on this device and keeps a local backup. '+(snap.meta.dirty?'Unsynced edits will only be in the backup. ':'')+'Changes will sync to everyone on that board.'))return;
+    running=true;controls();
+    try {
+      await adapter.checkCurrent(snap.revision);
+      const remote=await readCloud(owner);
+      if(!remote)throw fail('Board unavailable. Check your membership.');
+      const {items,profile}=await decodeCloud(remote,snap,owner);
+      if(gen!==generation || snap.revision!==adapter.snapshot().revision)throw fail('Board changed. Open it again.');
+      await adapter.replace(items,{owner,editor:editorId(owner),remoteRevision:remote.revision,base:remote.items,dirty:false,lastSync:Date.now()},snap.revision,true,profile);
+      conflict=null;error('');message('Now editing '+label+'.');
+      el('editors').close();
+    } catch(err){showMembershipError(describe(err));}
+    finally {running=false;controls();schedule();}
+  }
+  function showMembershipError(text) {el('editors-status').textContent=text;}
+  function renderEditors(entries) {
+    const list=el('editors-list');
+    list.replaceChildren();
+    function row(title,buttons) {
+      const section=document.createElement('section'), name=document.createElement('strong');
+      name.textContent=title;section.append(name);
+      for(const [label,action] of buttons){
+        const button=document.createElement('button');
+        button.type='button';button.className='button light';button.textContent=label;button.onclick=action;
+        section.append(button);
+      }
+      list.append(section);
+    }
+    const actor=session.user.id;
+    row(shared()?'My board':'My board · Editing',shared()?[['Open my board',()=>switchBoard(actor,'my board')]]:[]);
+    for(const entry of entries) {
+      const mine=entry.owner===actor, current=entry.owner===boardOwner()&&!mine;
+      const buttons=[];
+      if(!mine && !entry.accepted) buttons.push(['Accept invitation',()=>memberships('accept',entry.id)]);
+      if(!mine && entry.accepted && !current) buttons.push(['Open board',()=>switchBoard(entry.owner,entry.email+'’s board')]);
+      const remove=mine?(entry.accepted?'Remove editor':'Cancel invitation'):(entry.accepted?'Leave board':'Decline');
+      buttons.push([remove,()=>{if(confirm(remove+' · '+entry.email+'? Local copies will remain.'))memberships('remove',entry.id);}]);
+      row(entry.email+' · '+(mine?(entry.accepted?'Can edit my board':'Invitation pending'):(current?'Editing':entry.accepted?'Shared with me':'Invited you to edit')),buttons);
+    }
+  }
+  let membershipRequest=0;
+  async function memberships(action='list',invitation=null) {
+    const request=++membershipRequest, gen=generation;
+    const address=action==='invite'?el('editor-address').value.trim():null;
+    const panel=el('editors');
+    const lock=busy=>panel.querySelectorAll('button:not(#editors-close)').forEach(b=>b.disabled=busy);
+    lock(true);showMembershipError('Checking access…');
+    try {
+      const {data,error:err}=await api.rpc('tiny_editors',{action,invitation,address});
+      if(request!==membershipRequest || gen!==generation)return;
+      if(err)throw err;
+      renderEditors(data);
+      el('editor-address').value='';
+      showMembershipError(action==='invite'?'Invitation listed. Ask them to sign in and open Family editors.':action==='accept'?'Accepted. Choose Open board to start editing.':'');
+    }catch(err){if(request===membershipRequest && gen===generation)showMembershipError(describe(err));}
+    finally{if(request===membershipRequest)lock(false);}
+  }
   function controls() {
     const signed = Boolean(session);
     el('sync-login').hidden = signed || recovery;
     el('sync-connected').hidden = !signed || recovery;
     el('sync-recovery').hidden = !recovery;
     el('sync-account').textContent = signed ? `Signed in as ${session.user.email || 'your account'}` : '';
+    if(shared())el('sync-account').textContent+=' · Editing a shared board';
+    el('editors-open').disabled=running || authBusy;
     el('sync-conflict').hidden = !conflict || !signed;
     for(const id of ['sync-now','sync-use-local','sync-use-cloud','sync-sign-out','sync-restore']) el(id).disabled = running || authBusy;
     for(const id of ['sync-sign-in','sync-sign-up','sync-google','sync-forgot']) el(id).disabled = authBusy;
     const meta = adapter.snapshot().meta;
-    const linked = signed && meta.owner === session.user.id;
+    const linked = signed && meta.owner === boardOwner();
     const issue = !el('sync-error').hidden && el('sync-error').textContent;
     const badge = el('sync-badge');
     badge.textContent = offline() ? 'Offline' : recovery ? 'Reset password' : issue ? 'Sync issue' : conflict ? 'Compare' :
@@ -44,10 +117,10 @@ window.TinySoundsSync = (() => {
     timer=setTimeout(()=>cycle(),delay);
   }
   function snapshotStill(snap,gen,userId) {
-    return gen===generation && session?.user.id===userId && adapter.snapshot().revision===snap.revision;
+    return gen===generation && boardOwner()===userId && adapter.snapshot().revision===snap.revision;
   }
-  async function readCloud() {
-    const {data,error:err}=await api.from('tiny_sound_boards').select('revision,items,updated_at').eq('user_id',session.user.id).maybeSingle();
+  async function readCloud(owner=boardOwner()) {
+    const {data,error:err}=await api.from('tiny_sound_boards').select('revision,items,updated_at').eq('user_id',owner).maybeSingle();
     if(err)throw err;return data;
   }
   function validateManifest(items,userId) {
@@ -69,8 +142,7 @@ window.TinySoundsSync = (() => {
     });
   }
   const unreadable = err => err?.name === 'NotFoundError' || err?.name === 'NotReadableError';
-  async function decodeCloud(remote,local) {
-    const userId=session.user.id;
+  async function decodeCloud(remote,local,userId=boardOwner()) {
     const items=validateManifest(remote.items,userId), cache=new Map();
     for(const item of local.items)for(const blob of [TinyLibrary.isLibrary(item)?null:item.audio,item.photo,...extraFiles(local.itemExtras?.[item.id])].filter(Boolean)){
       if(!(blob instanceof Blob))continue;
@@ -106,7 +178,7 @@ window.TinySoundsSync = (() => {
   }
   async function encodeLocal(snap,remote,uploaded) {
     const items=snap.items;
-    const userId=session.user.id;
+    const userId=boardOwner();
     const known=mediaPaths(remote?.items || []), result=[];
     async function upload(item,field){
       let blob=item[field],path;
@@ -124,7 +196,7 @@ window.TinySoundsSync = (() => {
         path=await filePath(blob,userId);
       }
       const type=blob.type || 'audio/webm';
-      if(session?.user.id!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
+      if(boardOwner()!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
       if(uploaded && !known.has(path)){
         const {error:err}=await api.storage.from(BUCKET).upload(path,blob,{contentType:type.split(';')[0],upsert:false,cacheControl:'3600'});
         if(err && String(err.statusCode || err.status)!=='409' && !/already exists|duplicate/i.test(err.message))throw err;
@@ -156,7 +228,7 @@ window.TinySoundsSync = (() => {
   async function takeCloud(remote,snap,backup,gen,userId) {
     const {items,profile}=remote?await decodeCloud(remote,snap):{items:TinyLibrary.normalize([])};
     if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
-    await adapter.replace(items,{owner:userId,remoteRevision:remote?.revision||0,dirty:!remote,base:remote?.items,lastSync:Date.now()},snap.revision,backup?snap.items:null,profile);
+    await adapter.replace(items,{owner:userId,editor:editorId(userId),remoteRevision:remote?.revision||0,dirty:!remote,base:remote?.items,lastSync:Date.now()},snap.revision,backup?snap.items:null,profile);
     conflict=null;error('');message(remote?'Up to date. Your buttons are available on your signed-in devices.':'Empty account board selected. Syncing your choice…');
   }
   async function pruneOrphans(remoteItems,userId) {
@@ -167,7 +239,7 @@ window.TinySoundsSync = (() => {
       for(const file of data)if(file.id && /^[0-9a-f]{64}\.bin$/.test(file.name))files.push(`${userId}/${file.name}`);
       if(data.length<100)break;
     }
-    if(session?.user.id!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
+    if(boardOwner()!==userId)throw fail('Sign-in changed during sync.','LOCAL_CHANGED');
     const paths=files.filter(path=>!referenced.has(path));
     for(let i=0;i<paths.length;i+=100){const {error:err}=await api.storage.from(BUCKET).remove(paths.slice(i,i+100));if(err)throw err;}
   }
@@ -180,20 +252,20 @@ window.TinySoundsSync = (() => {
         await adapter.backup({items:alternate.items,...(alternate.profile || {prefs:{},customPresets:[],itemExtras:{}})});
       }
       // Recover quota consumed by interrupted uploads, including earlier browser sessions.
-      await pruneOrphans(remote?.items,userId);
+      if(!shared())await pruneOrphans(remote?.items,userId);
       const items=await encodeLocal(snap,remote,uploaded);
       if(new Blob([JSON.stringify(items)]).size>131072)throw fail('The board is too large to sync. Remove unused presets and try again.');
       if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
       await adapter.checkCurrent(snap.revision);
-      const {data,error:err}=await api.rpc('tiny_sounds_save_board',{p_expected_revision:remote?.revision||0,p_items:items});
+      const {data,error:err}=await api.rpc(shared()?'tiny_save_shared':'tiny_sounds_save_board',{...(shared()?{v_user:userId}:{}),p_expected_revision:remote?.revision||0,p_items:items});
       if(err){if(err.code==='PT409')throw fail('The account board changed again. Please choose a version.','CONFLICT');throw err;}
       committed=true;
-      if(gen!==generation || session?.user.id!==userId)return;
-      await adapter.markUploaded(snap.revision,userId,data.revision,items);
+      if(gen!==generation || boardOwner()!==userId)return;
+      await adapter.markUploaded(snap.revision,userId,data.revision,items,editorId(userId));
       conflict=null;error('');message(adapter.snapshot().meta.dirty?'Newer changes are saved here and waiting to sync.':'Up to date. Your buttons are available on your signed-in devices.');
-      await cleanup(remote?.items,items).catch(()=>{});
+      if(!shared())await cleanup(remote?.items,items).catch(()=>{});
     }finally{
-      if(!committed && uploaded.size && session?.user.id===userId)await api.storage.from(BUCKET).remove([...uploaded]).catch(()=>{});
+      if(!shared() && !committed && uploaded.size && boardOwner()===userId)await api.storage.from(BUCKET).remove([...uploaded]).catch(()=>{});
     }
   }
   async function compare(remote,snap,userId,gen,canMerge) {
@@ -227,10 +299,11 @@ window.TinySoundsSync = (() => {
     if(isLocalBusy()){schedule(1500);return;}
     if(conflict && !choice && conflict.snapshotRevision===adapter.snapshot().revision){controls();return;}
     running=true;error('');controls();
-    const gen=generation,userId=session.user.id;let snap;
+    const gen=generation,userId=boardOwner();let snap;
     try{
       await adapter.checkCurrent();snap=adapter.snapshot();
       const remote=await readCloud();
+      if(!remote && shared())throw fail('Shared board unavailable. Open Family editors to return to your board. This device keeps its local copy.');
       if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
       const linked=snap.meta.owner===userId;
       if(choice && (!conflict || conflict.userId!==userId || conflict.snapshotRevision!==snap.revision || conflict.remote?.revision!==remote?.revision)){
@@ -252,7 +325,7 @@ window.TinySoundsSync = (() => {
         else await pushCloud(remote,snap,false,gen,userId);
       }else if((remote?.revision||0)!==(snap.meta.remoteRevision||0))await takeCloud(remote,snap,true,gen,userId);
       else {
-        if(!snap.meta.base || !snap.meta.lastSync)await adapter.markUploaded(snap.revision,userId,remote?.revision||0,remote?.items || []);
+        if(!snap.meta.base || !snap.meta.lastSync)await adapter.markUploaded(snap.revision,userId,remote?.revision||0,remote?.items || [],editorId(userId));
         error('');message('Up to date. Your buttons are available on your signed-in devices.');}
     }catch(err){
       if(gen===generation){
@@ -312,11 +385,38 @@ window.TinySoundsSync = (() => {
       const onAbort=()=>controller.abort();init.signal?.addEventListener('abort',onAbort,{once:true});
       return fetch(input,{...init,signal:controller.signal}).finally(()=>{clearTimeout(timer);init.signal?.removeEventListener('abort',onAbort);});
     };
+    if(window.iosRedirecting)return;
     api=window.supabase.createClient(TINY_SOUNDS_CLOUD.url,TINY_SOUNDS_CLOUD.key,{auth:{storageKey:'tiny-sounds-auth-v1',flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:!window.localEdition},global:{fetch:timeoutFetch}});
+    el('editors-open').onclick=()=>{
+      el('editors-list').replaceChildren();
+      el('editors').showModal();
+      memberships();
+    };
+    el('editors-close').onclick=()=>el('editors').close();
+    el('invite-editor').onsubmit=e=>{e.preventDefault();memberships('invite');};
     if(typeof setupFamily==='function')setupFamily(api,()=>session?.user.id);
     el('sync-login').onsubmit=e=>{e.preventDefault();authenticate('signin');};
     el('sync-sign-up').onclick=()=>authenticate('signup');el('sync-forgot').onclick=()=>authenticate('forgot');
-    el('sync-google').onclick=async()=>{error('');const {error:err}=await api.auth.signInWithOAuth({provider:'google',options:{redirectTo:new URL('./',location.href).href}});if(err)error(describe(err));};
+    el('sync-google').onclick=async()=>{
+      if(authBusy)return;
+      authBusy=true;controls();error('');
+      try {
+        const native=!!window.localEdition;
+        const redirectTo=window.familyWebRoot || new URL('./',location.href).href;
+        const {data,error:err}=await api.auth.signInWithOAuth({provider:'google',options:{redirectTo,skipBrowserRedirect:native}});
+        if(err)throw err;
+        if(native){
+          const bridge=window.Capacitor?.Plugins?.GoogleLogin;
+          if(!bridge?.open)throw fail('Update the iOS project for Google sign-in.');
+          const challenge=new URL(data.url).searchParams.get('code_challenge');
+          if(!/^[\w-]{43}$/.test(challenge))throw fail('Secure sign-in unavailable. Try again.');
+          const {code}=await bridge.open({challenge});
+          const result=await api.auth.exchangeCodeForSession(code);
+          if(result.error)throw result.error;
+        }
+      }catch(err){error(describe(err));}
+      finally{authBusy=false;controls();}
+    };
     el('sync-now').onclick=()=>cycle();el('sync-use-local').onclick=()=>cycle('local');el('sync-use-cloud').onclick=()=>cycle('cloud');
     el('sync-sign-out').onclick=async()=>{
       if(running)return;authBusy=true;controls();muted=true;generation++;clearTimeout(timer);
@@ -329,7 +429,7 @@ window.TinySoundsSync = (() => {
       // Never await Auth methods inside this callback; SDK holds its session lock.
       setTimeout(()=>{
         const changed=session?.user.id!==next?.user.id;
-        if(changed){if(el('family').open)el('family').close();generation++;conflict=null;error('');}
+        if(changed){if(el('editors').open)el('editors').close();el('editor-address').value='';if(el('family').open)el('family').close();generation++;conflict=null;error('');}
         session=next;if(event==='PASSWORD_RECOVERY')recovery=true;
         controls();if(next&&!recovery){message('Checking your private account board…');schedule(0);}else if(!next)message('Sign in to carry your buttons between devices.');
       },0);

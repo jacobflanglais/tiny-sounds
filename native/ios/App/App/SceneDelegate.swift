@@ -1,4 +1,5 @@
 import UIKit
+import AuthenticationServices
 import AVFoundation
 import Capacitor
 
@@ -27,9 +28,51 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class TinySoundsController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(GoogleLoginPlugin())
         bridge?.registerPluginInstance(ParentGatePlugin())
         bridge?.registerPluginInstance(SoundRecorderPlugin())
         bridge?.registerPluginInstance(BoardMediaPlugin())
+    }
+}
+
+@objc(GoogleLoginPlugin)
+public final class GoogleLoginPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+    public let identifier = "GoogleLoginPlugin"
+    public let jsName = "GoogleLogin"
+    public let pluginMethods = [CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)]
+    private var browser: ASWebAuthenticationSession?
+    private var anchor: UIWindow?
+
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        anchor ?? ASPresentationAnchor()
+    }
+
+    @objc func open(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.browser == nil, let window = self.bridge?.viewController?.view.window,
+                  let challenge = call.getString("challenge"), challenge.range(of: "^[a-zA-Z0-9_-]{43}$", options: .regularExpression) != nil,
+                  let url = URL(string: "https://jacobflanglais.github.io/tiny-sounds/#ios-google=" + challenge)
+            else { call.reject("Could not open Google login."); return }
+            self.anchor = window
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "tinysounds-ios") { url, _ in
+                DispatchQueue.main.async {
+                    self.browser = nil
+                    self.anchor = nil
+                    guard let url, url.scheme == "tinysounds-ios", url.host == "oauth", url.path == "/return",
+                          let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
+                    else { call.reject("Google login cancelled. Try again when ready."); return }
+                    call.resolve(["code": code])
+                }
+            }
+            self.browser = session
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = true
+            if !session.start() {
+                self.browser = nil
+                self.anchor = nil
+                call.reject("Could not start Google login.")
+            }
+        }
     }
 }
 
@@ -240,21 +283,23 @@ private final class GrownUpViewController: UIViewController {
 }
 
 // WKWebView microphone support varies by origin. Keep raw takes private and bounded.
+private let audioQueue = DispatchQueue(label: "tiny-sounds.audio", qos: .userInitiated)
+
 @objc(SoundRecorderPlugin)
-public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
+public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin, @unchecked Sendable {
     public let identifier = "SoundRecorderPlugin"
     public let jsName = "SoundRecorder"
     public let pluginMethods = ["start", "stop", "cancel", "level"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
-    private let session = AVAudioSession.sharedInstance()
+    private lazy var session = AVAudioSession.sharedInstance()
     private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var recorder: AVAudioRecorder?
     private var file: URL?
     private var current: String?
 
     @objc func start(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             guard let id = call.getString("id"), self.current == nil else {
                 call.reject("Microphone busy")
                 return
@@ -262,50 +307,55 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
             self.current = id
             self.session.requestRecordPermission { allowed in
                 DispatchQueue.main.async {
-                    guard self.current == id else { call.reject("Cancelled"); return }
-                    guard allowed, UIApplication.shared.applicationState != .background else {
-                        self.clear()
-                        call.reject(allowed ? "Interrupted" : "Microphone denied")
-                        return
-                    }
-                    do {
-                        self.previous = (self.session.category, self.session.mode, self.session.categoryOptions)
-                        try self.session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-                        try self.session.setActive(true)
-                        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
-                        self.file = url
-                        let settings: [String: Any] = [
-                            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 22050,
-                            AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
-                        ]
-                        let mic = try AVAudioRecorder(url: url, settings: settings)
-                        mic.isMeteringEnabled = true
-                        self.recorder = mic
-                        guard mic.record(forDuration: call.getInt("seconds") == 5 ? 5 : 15) else {
-                            self.clear()
-                            call.reject("Could not record")
-                            return
-                        }
-                        call.resolve()
-                    } catch {
-                        self.clear()
-                        call.reject("Could not start microphone")
-                    }
+                    let foreground = UIApplication.shared.applicationState != .background
+                    audioQueue.async { self.begin(call, id: id, allowed: allowed, foreground: foreground) }
                 }
             }
         }
     }
 
+    private func begin(_ call: CAPPluginCall, id: String, allowed: Bool, foreground: Bool) {
+        guard self.current == id else { call.reject("Cancelled"); return }
+        guard allowed, foreground else {
+            self.clear()
+            call.reject(allowed ? "Interrupted" : "Microphone denied")
+            return
+        }
+        do {
+            self.previous = (self.session.category, self.session.mode, self.session.categoryOptions)
+            try self.session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try self.session.setActive(true)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+            self.file = url
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 22050,
+                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+            ]
+            let mic = try AVAudioRecorder(url: url, settings: settings)
+            mic.isMeteringEnabled = true
+            self.recorder = mic
+            guard mic.record(forDuration: call.getInt("seconds") == 5 ? 5 : 15) else {
+                self.clear()
+                call.reject("Could not record")
+                return
+            }
+            call.resolve()
+        } catch {
+            self.clear()
+            call.reject("Could not start microphone")
+        }
+    }
+
     @objc func level(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             self.recorder?.updateMeters()
             call.resolve(["db": Double(self.recorder?.averagePower(forChannel: 0) ?? -160)])
         }
     }
 
     @objc func stop(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             guard self.current == call.getString("id"), let url = self.file else {
                 call.reject("Recording unavailable")
                 return
@@ -319,7 +369,7 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func cancel(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             if self.current == call.getString("id") { self.clear() }
             call.resolve()
         }
@@ -356,7 +406,7 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
         let level: Double
     }
     private var tracks: [String: Track] = [:]
-    private var timer: Timer?
+    private var timer: DispatchSourceTimer?
     private var ceiling = 0.65
     private let voice = AVSpeechSynthesizer()
     private var speech: (AVSpeechUtterance, CAPPluginCall)?
@@ -372,7 +422,7 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
         guard let track = tracks.removeValue(forKey: id) else { return }
         track.player.stop()
         track.call.resolve()
-        if tracks.isEmpty { timer?.invalidate(); timer = nil }
+        if tracks.isEmpty { timer?.cancel(); timer = nil }
     }
 
     private func refresh() {
@@ -385,7 +435,7 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
     }
 
     @objc func gain(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             self.ceiling = min(0.85, max(0, call.getDouble("gain") ?? 0.65))
             self.refresh()
             call.resolve()
@@ -393,7 +443,7 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
     }
 
     @objc func play(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { [self] in
+        audioQueue.async { [self] in
             guard let id = call.getString("id"), let encoded = call.getString("audio"),
                   let data = Data(base64Encoded: encoded) else { call.reject("Missing audio"); return }
             do {
@@ -411,20 +461,22 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
                     level: call.getDouble("volume") ?? 1)
                 self.refresh()
                 if self.timer == nil && !self.tracks.isEmpty {
-                    let timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in self?.refresh() }
+                    let timer = DispatchSource.makeTimerSource(queue: audioQueue)
+                    timer.schedule(deadline: .now() + .milliseconds(25), repeating: .milliseconds(25))
+                    timer.setEventHandler { [weak self] in self?.refresh() }
                     self.timer = timer
-                    RunLoop.main.add(timer, forMode: .common)
+                    timer.resume()
                 }
             } catch { call.reject("Cannot open audio") }
         }
     }
 
     @objc func halt(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        audioQueue.async {
             if let id = call.getString("id") { self.finish(id) }
             else {
                 for key in Array(self.tracks.keys) { self.finish(key) }
-                self.stopSpeech()
+                DispatchQueue.main.async { self.stopSpeech() }
             }
             call.resolve()
         }
@@ -438,19 +490,23 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
     }
 
     @objc func speak(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            self.stopSpeech()
-            guard let text = call.getString("text"), let english = AVSpeechSynthesisVoice(language: "en-US")
-            else { call.reject("English voice unavailable"); return }
+        audioQueue.async {
             do { try self.activate() } catch { call.reject("Speech unavailable"); return }
-            let phrase = AVSpeechUtterance(string: text)
-            phrase.voice = english
-            phrase.volume = Float(call.getDouble("gain") ?? 0.65)
-            phrase.rate = 0.46
-            self.voice.delegate = self
-            self.speech = (phrase, call)
-            self.voice.speak(phrase)
+            DispatchQueue.main.async { self.speakOnMain(call) }
         }
+    }
+
+    private func speakOnMain(_ call: CAPPluginCall) {
+        self.stopSpeech()
+        guard let text = call.getString("text"), let english = AVSpeechSynthesisVoice(language: "en-US")
+        else { call.reject("English voice unavailable"); return }
+        let phrase = AVSpeechUtterance(string: text)
+        phrase.voice = english
+        phrase.volume = Float(call.getDouble("gain") ?? 0.65)
+        phrase.rate = 0.46
+        self.voice.delegate = self
+        self.speech = (phrase, call)
+        self.voice.speak(phrase)
     }
 
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

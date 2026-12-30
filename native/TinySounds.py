@@ -33,7 +33,7 @@ def package(read, dest):
         ('  <link rel="manifest" href="./manifest.webmanifest">', ''),
         ('  <script src="./app.js"', '  <script src="./local.js" defer></script>\n  <script src="./app.js"'),
         ('id="print-cards"', 'id="print-cards" hidden'),
-        ('id="sync-google"', 'id="sync-google" hidden'),
+        ('  <script src="./ios-return.js"></script>', ''),
         ('id="sync-forgot"', 'id="sync-forgot" hidden'),
     ]:
         page = page.replace(old, new)
