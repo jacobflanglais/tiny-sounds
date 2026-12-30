@@ -20,7 +20,7 @@ main{min-width:0}details{border:1px solid var(--line);border-radius:15px;padding
 <header><div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>tiny sounds<b>.</b></span></div><button class="dark" id="report">View report</button></header>
 <div class="layout">
 <aside>
-<div class="progress"><div class="row"><div><strong id="pct"></strong> <small>reviewed</small></div><small id="count"></small></div>
+<div class="progress"><div class="row"><div><strong id="pct"></strong> <small>reviewed across sessions</small></div><small id="count"></small></div>
 <div class="track"><div id="bar"></div></div><div class="stats" id="stats"></div></div>
 <nav id="nav" aria-label="Test sections"></nav>
 </aside>
@@ -28,10 +28,10 @@ main{min-width:0}details{border:1px solid var(--line);border-radius:15px;padding
 <div id="menu"><select id="jump" aria-label="Jump to section"></select></div>
 <details id="session"><summary>Test details &amp; overall feedback</summary>
 <div class="fields">
-<label>App version<input id="build" value="27.4"></label><label>Test date<input type="date" id="date"></label>
-<label>iPhone model<input id="device" placeholder="e.g. iPhone 15"></label><label>iOS version<input id="ios" placeholder="e.g. 18.5"></label>
+<label>App version<input id="build" value="32"></label><label>Test date<input type="date" id="date"></label>
+<label>Device and test method<input id="device" placeholder="e.g. iPhone via Mirroring"></label><label>iOS version<input id="ios" placeholder="e.g. 18.5"></label>
 <label class="full">Overall notes<textarea id="general" rows="3" placeholder="What stood out? What should change first?"></textarea></label></div>
-<p class="hint">Results stay in this browser. Save a backup before switching devices or clearing browser data. Leave out names and private recordings.</p>
+<p class="hint">Set the build and device before testing. Each new result keeps these details. Older untagged results stay unassigned. Results stay in this browser. Save a backup before switching devices or clearing browser data. Leave out names and private recordings.</p>
 <div class="flow" style="margin-top:10px"><button id="backup">Save backup</button><button id="restore">Load backup</button><input id="file" hidden type="file" accept=".json,application/json"></div>
 </details>
 <span id="save"></span>
@@ -251,7 +251,7 @@ function validate(x){
     ids.add(t.id);
   });
   for(const [id,a] of Object.entries(x.answers)){
-    if(!ids.has(id)||!['',...states].includes(a.status)||!priorities.includes(a.priority)||typeof a.note!=='string')throw Error();
+    if((a.scope!==undefined && typeof a.scope!=='string')||!ids.has(id)||!['',...states].includes(a.status)||!priorities.includes(a.priority)||typeof a.note!=='string')throw Error();
   }
   return x;
 }
@@ -349,6 +349,7 @@ function makeCard(t){
   const a=answer(t), card=elem('article','case'), title=elem('h3','caseTitle');
   card.dataset.status=a.status;card.id='test-'+t.id;
   if(globalView()||a.priority!=='Unassigned')card.append(elem('div','eyebrow',(globalView()?sections[t.i].name+' · ':'')+a.priority));
+  if(a.status)card.append(elem('div','hint',a.scope||'Earlier result · build and device unassigned'));
   title.append(elem('span','',t.id),t.title);
   const buttons=elem('div','choice');
   buttons.setAttribute('role','group');buttons.setAttribute('aria-label',t.title);
@@ -358,7 +359,9 @@ function makeCard(t){
     const b=elem('button',s,s);
     b.setAttribute('aria-pressed',a.status===s);
     b.onclick=()=>{
-      a.status=a.status===s?'':s;
+      const scope=['Build '+(data.meta.build||'unknown'), data.meta.device||'unspecified device', data.meta.ios?'iOS '+data.meta.ios:'',data.meta.date].filter(Boolean).join(' · ');
+      a.status=a.status===s && a.scope===scope?'':s;
+      a.scope=a.status?scope:'';
       data.answers[t.id]=a;
       if(issue(t))opened.add(t.id);
       else if(!feedback(t))opened.delete(t.id);
@@ -388,7 +391,7 @@ function render(){
   const list=global?all.filter(view==='issues'?issue:feedback).sort((a,b)=>rank(a)-rank(b)):
     all.filter(t=>t.i===i&&(view!=='todo'||!answer(t).status||opened.has(t.id)));
   $('heading').textContent=global?(view==='issues'?'Issues to review':'Notes & ideas'):s.name;
-  $('step').textContent=global?'Review · v27.4':'Section '+String(i+1).padStart(2,'0')+' / '+sections.length;
+  $('step').textContent=global?'Review · all sessions':'Section '+String(i+1).padStart(2,'0')+' / '+sections.length;
   $('hint').textContent=global?'Sorted by priority. Choose All to return to your section.':s.hint;
   for(const b of $('filters').children)b.setAttribute('aria-pressed',view===b.dataset.view);
   $('items').replaceChildren(...list.map(makeCard));
@@ -410,12 +413,24 @@ $('custom').onsubmit=e=>{
 };
 function report(){
   const all=tests(),n=summary(all),m=data.meta;
-  const lines=['TINY SOUNDS · iPhone test report','Build '+(m.build||'unknown')+' · '+m.date+' · '+(m.device||'iPhone')+' · iOS '+(m.ios||'unspecified'),
-    n.done+' of '+all.length+' reviewed · '+states.map(k=>n[k]+' '+k).join(' · ')+' · '+(all.length-n.done)+' untested'];
+  const lines=['TINY SOUNDS · iPhone test report','Current session · Build '+(m.build||'unknown')+' · '+m.date+' · '+(m.device||'iPhone')+' · iOS '+(m.ios||'unspecified'),
+    n.done+' of '+all.length+' reviewed across sessions · '+states.map(k=>n[k]+' '+k).join(' · ')+' · '+(all.length-n.done)+' untested'];
+  const groups=new Map();
+  for(const t of all){
+    const a=answer(t);
+    if(!a.status)continue;
+    const key=a.scope||'Earlier results · build and device unassigned';
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
+  }
+  for(const [scope,rows] of groups){
+    const counts=summary(rows);
+    lines.push(scope+' · '+states.map(k=>counts[k]+' '+k).join(' · '));
+  }
   if(m.general.trim())lines.push('','OVERALL FEEDBACK',m.general);
   const describe=t=>{
     const a=answer(t);
-    return '['+(a.status||'Untested')+'] '+t.id+' '+t.title+(a.priority==='Unassigned'?'':' ('+a.priority+')')+(a.note.trim()?'\n    '+a.note.replaceAll('\n','\n    '):'');
+    return '['+(a.status||'Untested')+'] '+t.id+' '+t.title+(a.status?' ['+(a.scope||'scope unassigned')+']':'')+(a.priority==='Unassigned'?'':' ('+a.priority+')')+(a.note.trim()?'\n    '+a.note.replaceAll('\n','\n    '):'');
   };
   const flagged=all.filter(t=>issue(t)||feedback(t)).sort((a,b)=>rank(a)-rank(b)||Number(issue(b))-Number(issue(a)));
   lines.push('','ISSUES, NOTES & IDEAS');
@@ -425,7 +440,7 @@ function report(){
   sections.forEach((s,i)=>{
     const list=all.filter(t=>t.i===i),counts=summary(list);
     lines.push('',(i+1)+'. '+s.name+' · '+counts.done+'/'+list.length+' reviewed');
-    if($('includeAll').checked)for(const t of list)lines.push('['+(answer(t).status||'Untested')+'] '+t.id+' '+t.title);
+    if($('includeAll').checked)for(const t of list)lines.push(describe(t));
   });
   return lines.join('\n');
 }

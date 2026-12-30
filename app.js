@@ -114,15 +114,17 @@ function applyProfile(data) {
   applyThemePrefs();
   updateOutputGain();
 }
-function checkpoint(store, snapshot) {
+function checkpoint(store, snapshot, label) {
+  const key='backup-'+crypto.randomUUID();
   const request = store.get('backup-index');
   request.onsuccess = () => {
-    const entry = { key: 'backup-' + crypto.randomUUID(), time: Date.now(), count: snapshot.items.length };
+    const entry = { key, label, time: Date.now(), count: snapshot.items.length };
     const index = [entry, ...(request.result || [])];
     store.put(snapshot, entry.key);
     for (const old of index.slice(5)) store.delete(old.key);
     store.put(index.slice(0,5), 'backup-index');
   };
+  return key;
 }
 async function writeBoard(next, options = {}) {
   TinyLibrary.assertLimits(next);
@@ -135,7 +137,7 @@ async function writeBoard(next, options = {}) {
   return new Promise((resolve, reject) => {
     if (!db || !storageOK) return reject(new Error('Device storage is unavailable. Enable site storage, then reopen the app.'));
     const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state');
-    let conflict = false, nextMeta;
+    let conflict = false, nextMeta, backupKey;
     const meta = store.get('sync-meta'), revision = store.get('revision');
     revision.onsuccess = () => {
       if ((revision.result || 0) !== expected) { conflict = true; tx.abort(); return; }
@@ -145,9 +147,9 @@ async function writeBoard(next, options = {}) {
       store.put(data.prefs, 'prefs');
       store.put(extras, 'item-extras');
       store.put(data.customPresets, 'custom-presets');
-      if (backup) checkpoint(store,backup);
+      if (backup) backupKey=checkpoint(store,backup,options.backupLabel);
     };
-    tx.oncomplete = () => { boardRevision = expected + 1; syncMeta = nextMeta; resolve(); if (!options.system && !options.meta) setTimeout(() => window.TinySoundsSync?.localChanged(), 0); };
+    tx.oncomplete = () => { boardRevision = expected + 1; syncMeta = nextMeta; resolve(backupKey); if (!options.system && !options.meta) setTimeout(() => window.TinySoundsSync?.localChanged(), 0); };
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(conflict ? Object.assign(new Error('Another window saved changes. Reopen this app before editing again so those changes are preserved.'), { code: 'LOCAL_CHANGED' }) : tx.error);
   });
@@ -220,8 +222,9 @@ function applyFrameStyle(img, frame) {
   if (!isFramed(frame)) { img.classList.remove('framed'); img.style.transform = ''; return; }
   img.classList.add('framed');
   const z = Math.max(1, Math.min(3, frame.zoom || 1));
-  const x = Math.max(-1, Math.min(1, frame.x || 0)) * 35;
-  const y = Math.max(-1, Math.min(1, frame.y || 0)) * 35;
+  const edge = (z-1)*50;
+  const offset = v => Math.max(-edge,Math.min(edge,(v || 0)*35));
+  const x = offset(frame.x), y = offset(frame.y);
   img.style.transform = `translate(${x}%, ${y}%) scale(${z})`;
 }
 
@@ -232,28 +235,30 @@ const syncAdapter = {
     const key = extrasFor(item).bonusKey;
     return key && TinyLibrary.bonusByKey.has(key) && (!item.audio?.size || savedBonusKey(item) === key) ? TinyLibrary.bonusAudio(key) : null;
   },
-  async backup(snapshot) {
+  async backup(snapshot,label) {
     snapshot=await encodeLocal(snapshot);
     const tx = db.transaction('state','readwrite');
-    checkpoint(tx.objectStore('state'), snapshot);
+    const key=checkpoint(tx.objectStore('state'), snapshot,label);
     await new Promise((resolve,reject) => {
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
     });
+    return key;
   },
   async history() {
     const index = await storedValue('backup-index') || [];
     if (await storedValue('board-backup')) index.push({key:'board-backup'});
     return index;
   },
-  async replace(items, meta, expected, backup, data) {
+  async replace(items, meta, expected, backup, data, backupLabel) {
     if (this.busy()) throw Object.assign(new Error('Finish editing before downloading account changes.'), { code: 'LOCAL_BUSY' });
-    await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data });
+    const key=await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data, backupLabel });
     if (data) { applyProfile(data); await loadInsights(); }
     $('#media-warning').hidden = true;
     if (findMode) stopFindGame();
     if (storyMode) stopStoryMode();
     board = items; buffers.clear(); stopSound(); render(); if (!boardMedia()) Promise.allSettled(activeItems().map(item => decodeSound(item)));
+    return key;
   },
   async checkCurrent(expected) {
     return new Promise((resolve, reject) => {
@@ -577,7 +582,7 @@ async function playSound(item, opts = {}) {
     if (!native) setAudioSession('playback');
     const context = native ? null : audioEngine();
     const resume = !context || context.state === 'running' ? null : context.resume();
-    if (!prefs.chordMode && !opts.keepOthers) stopSound();
+    if (opts.exclusive || (!prefs.chordMode && !opts.keepOthers)) stopSound();
     const sequence = ++playSequence;
     const epoch = audioEpoch;
     tileSessions.set(item.id,sequence);
@@ -641,17 +646,47 @@ async function playSound(item, opts = {}) {
   }
 }
 
+// Retry a stale WebKit object URL from the saved bytes. Never overwrite a failed image.
+function guardPhoto(img,blob,name,editing=false) {
+  let retried=false;
+  img.onerror=async()=>{
+    if (!img.isConnected) return;
+    if (!retried) {
+      retried=true;
+      try {
+        const data=await blobToDataURL(blob);
+        if(img.isConnected) img.src=data;
+        return;
+      } catch {}
+    }
+    if(!img.isConnected)return;
+    const fallback=document.createElement('span');
+    fallback.className='tile-emoji photo-unavailable';
+    fallback.textContent=Array.from(name?.trim() || '?')[0].toUpperCase();
+    img.closest('.sound-tile')?.classList.remove('has-photo');
+    img.replaceWith(fallback);
+    if(editing) {
+      $('#photo-frame-controls').hidden=true;
+      editorError('This image couldn’t be opened. Choose another picture or restore a backup. Your saved sound is unchanged.');
+    } else {
+      const warning=$('#media-warning');
+      warning.hidden=false;
+      warning.textContent='Picture unavailable for '+name+'. Edit the sound to replace it or restore a backup.';
+    }
+  };
+}
 function visual(item, url) {
   if (url) {
     const img = document.createElement('img');
     img.src = url; img.alt = ''; img.draggable = false;
     if (effectiveEmoji(item)==='✎') img.classList.add('ink-layer');
+    guardPhoto(img,item.photo,item.name);
     applyFrameStyle(img, extrasFor(item).photoFrame);
     return img;
   }
   const emoji = document.createElement('span');
   emoji.className = 'tile-emoji';
-  paintSymbol(emoji,effectiveEmoji(item));
+  paintSymbol(emoji,effectiveEmoji(item),savedBonusKey(item));
   return emoji;
 }
 // Device-only controls and history stay out of the account manifest.
@@ -922,7 +957,7 @@ async function repeatRound() {
       const tile=$('#grid').children[gameItems.indexOf(item)];
       if (tile) tile.dataset.step = index+1;
       tile?.classList.add('memory-cue');
-      await playSound(item,{skipLabels:true,forceMain:true,maxSeconds:1,waitForEnd:true});
+      await playSound(item,{skipLabels:true,forceMain:true,maxSeconds:1,waitForEnd:true,noIndicator:true});
       tile?.classList.remove('memory-cue');
       await new Promise(resolve=>setTimeout(resolve,230));
     }
@@ -1116,7 +1151,7 @@ function showSettingsTab(name, focus = false, scroll = false) {
   $('#count').hidden = name==='settings';
   $('#collection-helper').textContent = {
     play: prefs.toddler ? 'Toddler mode · up to six large tiles.' : 'Choose up to 12 sounds. Drag to reorder.',
-    sounds: 'Recordings and saved bonus sounds share 25 spaces.',
+    sounds: 'Recordings and added sounds share 25 spaces.',
     settings: 'Switch themes, play Find the sound, adjust volume, or back up your board.'
   }[name];
   if (name === 'settings') renderSettingsPanel();
@@ -1310,9 +1345,10 @@ function savedCard(item, library, key) {
   const card = document.createElement('article'); card.className = 'saved-card'; card.dataset.id = item.id; card.style.setProperty('--tile-color', effectiveColor(item));
   const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${item.name}`);
   const image = visual(item, photoFor(item)); if (image.tagName === 'IMG') image.loading = 'lazy'; preview.append(image);
-  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${item.name}`; playSound(item); };
+  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${item.name}`; playSound(item,{exclusive:true}); };
   const title = document.createElement('h3'); title.className = 'saved-name'; title.textContent = item.name;
-  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = item.active !== false ? 'On the play screen' : library ? TinyLibrary.byKey.get(item.catalogKey).category : 'Saved in your collection';
+  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; const source=library ? TinyLibrary.byKey.get(item.catalogKey).category : savedBonusKey(item) ? 'Built-in copy' : 'My recording';
+  subtitle.textContent=source+(item.active!==false?' · On play':'');
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'saved-toggle' + (item.active !== false ? ' selected' : ''); toggle.setAttribute('aria-label', `Use ${item.name} on play screen`); toggle.setAttribute('aria-pressed', String(item.active !== false)); toggle.textContent = item.active !== false ? '✓ On play' : '+ Add to play'; toggle.disabled = !storageOK; toggle.onclick = () => togglePlay(item.id);
   const actions = document.createElement('div'); actions.className = 'saved-actions';
   const more = iconButton('•••', 'More actions for ' + item.name);
@@ -1332,14 +1368,13 @@ function savedCard(item, library, key) {
 function bonusCard(def) {
   const card = document.createElement('article'); card.className = 'saved-card'; card.style.setProperty('--tile-color', def.color);
   const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'saved-preview'; preview.setAttribute('aria-label', `Preview ${def.name}`);
-  const emoji = document.createElement('span'); emoji.className = 'tile-emoji'; emoji.textContent = def.emoji; preview.append(emoji);
-  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${def.name}`; playSound({ id: `bonus-${def.key}`, name: def.name, bonusKey: def.key }); };
+  const emoji = document.createElement('span'); emoji.className = 'tile-emoji'; paintSymbol(emoji,def.emoji,def.key); preview.append(emoji);
+  preview.onclick = () => { $('#library-preview-status').textContent = `Previewing ${def.name}`; playSound({ id: `bonus-${def.key}`, name: def.name, bonusKey: def.key },{exclusive:true}); };
   const title = document.createElement('h3'); title.className = 'saved-name'; title.textContent = def.name;
-  const tag = document.createElement('span'); tag.className = 'bonus-tag'; tag.textContent = 'BONUS'; title.append(tag);
-  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = def.category;
+  const subtitle = document.createElement('p'); subtitle.className = 'saved-detail'; subtitle.textContent = 'Built-in · '+def.category;
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'saved-toggle'; toggle.textContent = '+ Add to play'; toggle.disabled = !storageOK || customItems().length >= MAX_CUSTOM;
   toggle.onclick = async () => {
-    if (customItems().length >= MAX_CUSTOM) { notify('Your 25 custom sound spaces are full. Delete a recording to add this bonus sound.'); return; }
+    if (customItems().length >= MAX_CUSTOM) { notify('Your 25 custom sound spaces are full. Delete a recording to add this sound.'); return; }
     const item = TinyLibrary.createBonus(def.key, false);
     itemExtras[item.id] = { ...(itemExtras[item.id] || {}), bonusKey: def.key };
     const shouldActivate = activeItems().length < playLimit();
@@ -1359,7 +1394,7 @@ function savedBonusKey(item) {
   // Synced boards can lack local extras. Never identify a recording by name alone.
   const key = extrasFor(item).bonusKey;
   const def = TinyLibrary.bonusByKey.get(key) || TinyLibrary.bonusDefinitions.find(d => d.name === item.name && d.emoji === item.emoji);
-  if (!def || item.audio?.type !== 'audio/mpeg') return null;
+  if (!def || !item.audio || !/^audio\/(mpeg|mp3)(;|$)/i.test(item.audio.type)) return null;
   return item.audio.size === TinyLibrary.bonusAudio(def.key).size ? def.key : null;
 }
 function renderSavedCollections() {
@@ -1847,6 +1882,8 @@ function beginHold(event) {
     event.preventDefault(); holdOrigin = { x: event.clientX, y: event.clientY }; holdPointer = event.pointerId;
     try { $('#gear').setPointerCapture(event.pointerId); } catch {}
   }
+  clearTimeout(noticeTimer);
+  $('#notice').hidden=true;
   $('#gear').classList.add('holding'); holdTimer = setTimeout(() => {
     cancelHold(); stopSound(); $('#flash').hidden = true;
     if (gateSetting.checked) requestParentAccess();
@@ -1855,7 +1892,7 @@ function beginHold(event) {
 }
 $('#gear').addEventListener('pointerdown', beginHold);
 $('#gear').addEventListener('click', () => {
-  if ($('#parents').hidden && !$('#gate').open) notify('Press and hold the gear for 3 seconds to open Grownups.');
+  if (!holdTimer && $('#parents').hidden && !$('#gate').open) notify('Press and hold the gear for 3 seconds to open Grownups.');
 });
 $('#gear').addEventListener('pointermove', e => { if (holdOrigin && Math.hypot(e.clientX - holdOrigin.x, e.clientY - holdOrigin.y) > 16) cancelHold(); });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) $('#gear').addEventListener(type, cancelHold);
@@ -1896,7 +1933,18 @@ const symbols = new Map([
   ['🚙',['Car','M3 16V11L6 5H18L21 11V16H3ZM3 11H21M6 16V19M18 16V19M6 13.5H7M17 13.5H18']],
   ['⌂',['Home','M2 11 12 3 22 11M5 10V21H10V15H14V21H19V10']]
 ]);
-function paintSymbol(el,value) {
+function paintSymbol(el,value,key) {
+  if ((key==='xylophone' && value==='🎶') || (key==='whistle' && value==='📣')) {
+    // Fixed vector artwork keeps legacy emoji values compatible with saved boards.
+    const art=key==='xylophone'
+      ? '<path d="M8 29h80M8 69h80" stroke="#674331" stroke-width="6"/>'+
+        ['#e95b43','#ff9535','#fada4a','#48ba83','#469dd7','#9869da'].map((color,i)=>
+          `<rect x="${4+i*15}" y="${12+i*4}" width="13" height="${74-i*8}" rx="4" fill="${color}" stroke="#382b24" stroke-width="1.5"/><circle cx="${10.5+i*15}" cy="48" r="2" fill="#49382c"/>`).join('')+
+        '<path d="M50 10 85 39" stroke="#613f30" stroke-width="5" stroke-linecap="round"/><circle cx="48" cy="9" r="8" fill="#c84132" stroke="#613f30" stroke-width="2"/>'
+      : '<g transform="rotate(-20 48 48)" stroke="#243e37" stroke-width="4" stroke-linejoin="round"><circle cx="11" cy="48" r="8" fill="none"/><path fill="#ffb744" d="M34 24H89V42L58 47A24 24 0 1 1 34 24Z"/><circle cx="34" cy="48" r="13" fill="#ff754d"/><path d="M42 25H57V33H42Z" fill="#243e37"/></g>';
+    el.innerHTML='<svg class="tile-symbol" aria-hidden="true" viewBox="0 0 96 96" style="stroke:none">'+art+'</svg>';
+    return;
+  }
   const def = symbols.get(value);
   el.classList.toggle('initials',!def && /^\p{L}{2,}$/u.test(value));
   if (!def) { el.textContent=el.classList.contains('initials') ? tileText(value) : value; return; }
@@ -1939,10 +1987,11 @@ function renderPickers() {
   }
   $('#emoji-input').value = curEmoji==='☺' || symbols.has(curEmoji) ? '' : curEmoji;
 }
+const graphemes=typeof Intl.Segmenter==='function' ? new Intl.Segmenter(undefined,{granularity:'grapheme'}) : null;
 function tileText(value) {
   const text=value.trim();
-  const first=typeof Intl.Segmenter==='function'
-    ? new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text)[Symbol.iterator]().next().value?.segment
+  const first=graphemes
+    ? graphemes.segment(text)[Symbol.iterator]().next().value?.segment
     : Array.from(text)[0];
   if (first && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(first)) return first.length<=16 ? first : '';
   return Array.from(text.toLocaleUpperCase()).filter(c=>/\p{L}/u.test(c)).slice(0,3).join('');
@@ -2018,13 +2067,14 @@ function updatePhotoPreview() {
   if (photoURL) {
     const img = document.createElement('img'); img.src = photoURL; img.alt = ''; img.draggable = false;
     if (drawing) img.classList.add('ink-layer');
+    guardPhoto(img,draft.photo,draft.name,true);
     applyFrameStyle(img, draftExtras?.photoFrame);
     box.replaceChildren(img); box.classList.add('has-image');
     $('#photo-frame-controls').hidden = Boolean(drawing); $('#clear-photo').hidden = false;
     const z = draftExtras?.photoFrame?.zoom || 1;
     $('#photo-zoom').value = z; $('#photo-zoom-val').textContent = `${z.toFixed(1)}×`;
   } else {
-    const span = document.createElement('span'); paintSymbol(span,draftExtras?.emojiOverride || draft.emoji || '☺');
+    const span = document.createElement('span'); paintSymbol(span,draftExtras?.emojiOverride || draft.emoji || '☺',draftExtras?.bonusKey || savedBonusKey(draft));
     box.replaceChildren(span); box.classList.remove('has-image');
     $('#photo-frame-controls').hidden = true; $('#clear-photo').hidden = true;
   }

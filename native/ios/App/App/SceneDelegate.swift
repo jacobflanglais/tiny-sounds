@@ -496,9 +496,19 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
         }
     }
 
+    // Prefer an installed, higher-quality US English voice for short prompts.
+    // Keep the system default when no enhanced voice has been downloaded.
+    private lazy var promptVoice: AVSpeechSynthesisVoice? = {
+        let standard = AVSpeechSynthesisVoice(language: "en-US")
+        let installed = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language == "en-US" && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue
+        }
+        return installed.max { $0.quality.rawValue < $1.quality.rawValue } ?? standard
+    }()
+
     private func speakOnMain(_ call: CAPPluginCall) {
         self.stopSpeech()
-        guard let text = call.getString("text"), let english = AVSpeechSynthesisVoice(language: "en-US")
+        guard let text = call.getString("text"), let english = promptVoice
         else { call.reject("English voice unavailable"); return }
         let phrase = AVSpeechUtterance(string: text)
         phrase.voice = english

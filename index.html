@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="A little soundboard for little hands. Your photos, your voices, all on this device.">
-  <meta name="app-version" content="v31">
+  <meta name="app-version" content="v32">
   <title>Tiny Sounds</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -270,7 +270,27 @@
         </form>
         <div id="sync-connected" hidden><p id="sync-account" class="helper"></p><div class="sync-actions"><button id="editors-open" class="button light">Family editors</button><button id="open-family" class="button light">Guest links</button><button id="sync-now" class="button dark">Sync now</button><button id="sync-sign-out" class="text-button">Sign out on this device</button></div></div>
         <form id="sync-recovery" hidden><label class="field-label" for="sync-new-password">Choose a new password</label><input id="sync-new-password" type="password" minlength="10" autocomplete="new-password" required><button class="button dark" type="submit">Save new password</button></form>
-        <div id="sync-conflict" class="sync-conflict" hidden><h3>Which board should this account keep?</h3><p id="sync-conflict-message"></p><div id="sync-differences"></div><p class="helper">The other version will be saved on this device as a backup. This choice applies to your signed-in devices.</p><div class="sync-actions"><button id="sync-use-local" class="button dark">Use this device’s board</button><button id="sync-use-cloud" class="button light">Use account board</button></div></div>
+        <section id="sync-conflict" class="sync-conflict" hidden>
+          <h3>Review two versions</h3>
+          <p id="sync-conflict-message"></p>
+          <p class="helper">This device keeps playing while you decide. Changes you apply will sync to every device and family editor using this board. The previous versions stay in local backup history.</p>
+          <details id="sync-summary"><summary>Compare changes</summary><div id="sync-differences"></div></details>
+          <details id="sync-review">
+            <summary>Combine sounds</summary>
+            <p class="helper">Choose which Play layout, players, favorites and settings to keep. Sounds added from the other board go to Sounds. You can put them on Play later.</p>
+            <label for="merge-layout">Play layout and settings</label>
+            <select id="merge-layout"><option value="device">This device</option><option value="account">Synced board</option></select>
+            <div id="merge-items"></div>
+            <p id="merge-count" role="status"></p>
+            <button id="sync-use-merge" class="button dark">Save combined board</button>
+          </details>
+          <details><summary>Keep one whole board</summary>
+            <div class="sync-actions"><button id="sync-use-local" class="button light">Use only this device’s board</button><button id="sync-use-cloud" class="button light">Use only the synced board</button></div>
+          </details>
+          <button id="sync-later" class="text-button">Decide later</button>
+        </section>
+        <div id="sync-undo" hidden><p id="sync-result" role="status"></p><button id="undo-device" class="button light">Restore previous device board</button> <button id="undo-account" class="button light">Restore previous synced board</button></div>
+
         <p id="sync-error" class="form-error" role="alert" hidden></p>
         <div id="history-controls" hidden>
           <label for="backup-history" class="field-label">Backups on this device</label>

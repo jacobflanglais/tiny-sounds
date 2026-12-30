@@ -367,3 +367,26 @@ dialog[open]{overscroll-behavior:none}
 #editors-list section{border-top:1px solid var(--line);padding:14px 0;display:flex;gap:8px;flex-wrap:wrap}
 #editors-list strong{width:100%;overflow-wrap:anywhere}
 #editors-status{font-weight:600}
+
+/* Photos fill the available crop. Ink uses the tile itself as its background
+   so even a tall or wide tile can show the complete drawing without bars. */
+.sound-tile.has-photo img:not(.ink-layer){object-fit:cover}
+html.night .sound-tile img.ink-layer,html.night #flash img.ink-layer{filter:none}
+.sound-tile:has(img.ink-layer){isolation:isolate;background:var(--tile-color)}
+.sound-tile.has-photo img.ink-layer{object-fit:contain;background:transparent;z-index:0}
+.sound-tile.has-photo .tile-name{position:relative;z-index:1}
+html.night[data-theme=ocean]:not(.bedtime) #play{background:#082536}
+html.night[data-theme=dino]:not(.bedtime) #play{background:#1e3018}
+html.night[data-theme]:not([data-theme=classic]):not(.bedtime) .sound-tile:not(.has-photo){
+  background:color-mix(in srgb,var(--tint,#263e34) 24%,color-mix(in srgb,var(--tile-color) 24%,#102124));
+}
+#gear.holding ~ #notice{visibility:hidden}
+#parents #library-search{color:var(--ink);-webkit-text-fill-color:var(--ink);caret-color:var(--ink)}
+#sync-conflict,#sync-undo{margin:16px 0;padding:16px;border-radius:18px;background:var(--paper);color:var(--ink);border:1px solid var(--line)}
+#sync-conflict details{border-top:1px solid var(--line);padding:8px 0}
+#sync-conflict summary{cursor:pointer;padding:12px 0;font-weight:700}
+#sync-conflict select{width:100%;min-width:0;text-overflow:ellipsis}
+#merge-items label{display:block;padding:10px 0;overflow-wrap:anywhere}
+#merge-items input{width:21px;height:21px;vertical-align:middle;margin-right:8px;accent-color:#30775a}
+#sync-undo button{margin-bottom:8px;white-space:normal}
+#sync-status{scroll-margin-top:80px}

@@ -65,6 +65,34 @@ def check(page, url, site):
     print('v21 to', version, 'and offline reload passed')
 
 
+def tile_media(p, url):
+    p.goto(url)
+    p.wait_for_selector('.sound-tile')
+    p.evaluate("""async()=>{
+         const canvas=document.createElement('canvas');canvas.width=canvas.height=400;
+         const g=canvas.getContext('2d'); g.fillStyle='#fff';g.fillRect(0,0,400,400);
+         g.fillStyle='#192a22';g.fillRect(90,160,220,80);
+         const file=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg'));
+         const dad={...TinyLibrary.createBonus('whistle'),name:'Dad',emoji:'✎',photo:file};
+         const pic={...dad,name:'Photo',id:crypto.randomUUID(),emoji:'A'};
+         board.unshift(dad,pic);prefs.appearance='dark';prefs.theme='ocean';
+        }""")
+    for w, h in [(390, 844), (844, 390), (1024, 768)]:
+        p.set_viewport_size({'width': w, 'height': h})
+        for n in [1, 2, 4, 5, 6, 8, 9, 12]:
+            result = p.evaluate("""async n=>{
+            board.forEach((t,i)=>t.active=i<n);render();
+            const imgs=[...document.querySelectorAll('.sound-tile img')];
+            await Promise.all(imgs.map(img=>img.decode()));
+            return imgs.map(img=>{ const t=img.closest('button'); return [getComputedStyle(img).objectFit,img.clientWidth===t.clientWidth,img.clientHeight===t.clientHeight] });
+          }""", n)
+            assert result == [['contain', True, True], ['cover', True, True]][:n], (n, w, result)
+        print(w, 'fits')
+    p.evaluate("board[0].photo=new Blob(['bad'],{type:'image/jpeg'});render()")
+    p.wait_for_selector('.sound-tile .photo-unavailable')
+    assert p.inner_text('.sound-tile .photo-unavailable') == 'D'
+
+
 def shared_board(p, url):
     """Exercise the bundled SDK with isolated login and board responses."""
     import urllib.parse
@@ -76,7 +104,7 @@ def shared_board(p, url):
     def route(r):
         req = r.request
         url = req.url
-        body = req.post_data_json if req.method == 'POST' else {}
+        body = req.post_data_json if req.method == 'POST' and '/storage/' not in url else {}
         if '/token' in url:
             assert 'auth_code' in body and len(body['code_verifier']) >= 43
             val = dict(user=dict(id=actor, email='test@example.invalid'), access_token='mock', refresh_token='test', token_type='bearer', expires_in=3600)
@@ -99,6 +127,10 @@ def shared_board(p, url):
     p.wait_for_selector('.sound-tile')
     p.click('#gear')
     assert '3 seconds' in p.inner_text('#notice')
+    p.mouse.down()
+    p.wait_for_selector('#gear.holding')
+    assert p.is_hidden('#notice')
+    p.mouse.up()
     p.evaluate('enterParentMode();window.Capacitor={Plugins:{GoogleLogin:{open:async ({challenge})=>({code:challenge})}}}')
     p.click('#open-account')
     p.click('#sync-google')
@@ -128,6 +160,37 @@ def shared_board(p, url):
     p.get_by_text('Open my board', exact=True).click()
     poll('syncMeta.remoteRevision===1')
     print('Shared switch, edit, reload and return passed')
+    # A real conflict on one sound plus a unique recording on the device.
+    boards[actor]['revision'] = 2
+    boards[actor]['items'][0]['color'] = '#121212'
+    p.evaluate("""async () => {
+        board[0].color='#454545';
+        board.push(TinyLibrary.createBonus('xylophone',false));
+        await persistProfile();
+    }""")
+    p.wait_for_selector('#sync-conflict')
+    p.click('#sync-later')
+    p.click('#open-account')
+    p.click('#sync-review summary')
+    assert p.is_disabled('#sync-use-merge')
+    p.select_option('#merge-items select','account')
+    assert '26 sounds' in p.inner_text('#merge-count')
+    boards[actor]['revision'] = 3
+    p.click('#sync-use-merge')
+    p.get_by_text('A board changed.',exact=False).wait_for()
+    assert boards[actor]['revision'] == 3
+    p.click('#sync-review summary')
+    p.select_option('#merge-items select','account')
+    p.click('#sync-use-merge')
+    poll('syncMeta.remoteRevision===4 && !syncMeta.dirty')
+    assert len(boards[actor]['items']) == 26
+    assert boards[actor]['items'][0]['color']=='#121212'
+    assert p.evaluate('''async()=> (await syncAdapter.history()).slice(0,2).map(v=>v.label)''') == ['Device before review','Synced before review']
+    p.click('#undo-device')
+    poll('syncMeta.remoteRevision===5 && !syncMeta.dirty')
+    assert boards[actor]['items'][0]['color']=='#454545'
+    print('Conflict deferral, stale decision, merge, recovery and undo passed')
+
 
 
 def native(page, url):
@@ -214,6 +277,26 @@ def native(page, url):
         wav.setparams((1, 2, 22050, 0, 'NONE', ''))
         wav.writeframes(b'\x00\x10\x00\xf0' * 5512)
     page.evaluate("data=>window.testAudio=data", base64.b64encode(audio.getvalue()).decode())
+    page.click('#tab-sounds')
+    page.fill('#library-search','Xylophone')
+    assert page.locator('#library-list .saved-card').count()==1
+    assert page.locator('#library-list .saved-preview svg').count()==1
+    page.fill('#library-search','Whistle')
+    assert page.locator('#library-list .saved-preview svg').count()==1
+    page.fill('#library-search','')
+    assert page.locator('#library-list .bonus-tag').count()==0
+    page.evaluate("""() => {
+        prefs.chordMode=true;
+        const bridge=window.Capacitor.Plugins.BoardMedia;
+        window.originalPreview=bridge.play;
+        window.activePreviews=new Map();
+        bridge.play=({id})=>new Promise(done=>activePreviews.set(id,done));
+        bridge.halt=async()=>{for(const done of activePreviews.values())done();activePreviews.clear()};
+    }""")
+    page.click('[aria-label="Preview Puppy"]')
+    page.click('[aria-label="Preview Kitty"]')
+    assert page.evaluate('activePreviews.size===1')
+    page.evaluate('() => {stopSound();prefs.chordMode=false;window.Capacitor.Plugins.BoardMedia.play=originalPreview;}')
     page.click('#tab-settings')
     assert page.is_disabled('#pref-spoken-labels')
     page.click('#try-label')
@@ -340,7 +423,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     base = f'http://127.0.0.1:{server.server_port}'
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
-    for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',))]:
+    for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
         context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
         tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))

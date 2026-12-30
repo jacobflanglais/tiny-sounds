@@ -67,6 +67,42 @@ const BoardSync = (() => {
         result.filter(i=>i.active!==false).length > (settings?.prefs?.toddler ? 6 : 12)) return null;
     return result;
   }
+  // Manual review also works on first sign-in, when there is no common ancestor.
+  // Match stable IDs, never names. The chosen layout owns play order and settings.
+  function review(local, remote) {
+    const here=byId(local), there=byId(remote), rows=[];
+    for(const id of new Set([...here.keys(),...there.keys()])) {
+      const device=here.get(id), account=there.get(id);
+      const content=item=>{const {active,...rest}=item;return rest;};
+      if(device && account && equal(content(device),content(account)))continue;
+      rows.push({id,device,account});
+    }
+    return rows;
+  }
+  function combine(local,remote,layout,picks) {
+    const [primary,other]=layout==='device'?[local,remote]:[remote,local];
+    const choices=new Map(review(local,remote).map(row=>[row.id,row]));
+    const items=[];
+    for(const [id,item] of byId([...primary,...other.filter(i=>!primary.some(p=>p.id===i.id))])){
+      const row=choices.get(id);
+      let version=item;
+      if(row) {
+        const choice=picks.get(id);
+        if(row.device && row.account) {
+          if(choice!=='device' && choice!=='account')throw Error('Choose a version for each changed sound.');
+          version=row[choice];
+        } else if(choice==='omit')continue;
+      }
+      items.push({...version,active:primary.some(p=>p.id===id) && item.active!==false});
+    }
+    const count=items.filter(item=>item.kind!=='library').length;
+    if(count>25 || items.length>50)throw Error('Too many saved sounds. Uncheck some unique sounds to fit 25 custom and 50 total.');
+    if(!items.length)throw Error('Keep at least one sound.');
+    const settings=primary[0]?.settings || other[0]?.settings;
+    if(settings)items[0].settings=settings;
+    if(items.filter(item=>item.active).length>(settings?.prefs?.toddler?6:12))throw Error('Choose a smaller Play layout.');
+    return items;
+  }
   function validateProfile({prefs,customPresets,itemExtras}) {
     const invalid = () => { throw new Error('Invalid settings or recording data. Your board is unchanged.'); };
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs) ||
@@ -83,6 +119,6 @@ const BoardSync = (() => {
       if (ex.volume !== undefined && !(Number.isFinite(ex.volume) && ex.volume>=0 && ex.volume<=1.5)) invalid();
     }
   }
-  return { merge, differences, validateProfile };
+  return { review, combine, merge, differences, validateProfile };
 })();
 if (typeof module !== 'undefined') module.exports = BoardSync;

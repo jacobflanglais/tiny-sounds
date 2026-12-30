@@ -46,3 +46,26 @@ test('reject invalid player data before importing a profile',()=>{
   assert.throws(()=>check({players:[],playerName:42}),/Invalid settings/);
   assert.throws(()=>check({players:[{settings:{playerId:'home'}}]}),/Invalid settings/);
 });
+
+test('review keeps unique IDs and requires a decision for edits to the same sound',()=>{
+  const {review,combine}=require('../board-sync');
+  const local=[{...sound('dog'),settings:{prefs:{theme:'farm'}}},sound('a')];
+  const remote=[{...sound('dog'),name:'Puppy',settings:{prefs:{theme:'ocean'}}},{...sound('b'),name:'a'}];
+  assert.equal(review(local,remote).length,3);
+  assert.throws(()=>combine(local,remote,'account',new Map()),/Choose/);
+  const picks=new Map([['dog','device']]);
+  const result=combine(local,remote,'account',picks);
+  assert.deepEqual(result.map(i=>i.id),['dog','b','a']);
+  assert.equal(result[0].name,'dog');
+  assert.equal(result[0].settings.prefs.theme,'ocean');
+  assert.equal(result[2].active,false);
+  assert.equal(local[1].active,true);
+  picks.set('a','omit');
+  assert.equal(combine(local,remote,'account',picks).length,2);
+});
+
+test('a manual combination never silently discards excess recordings',()=>{
+  const {combine}=require('../board-sync');
+  const items=Array.from({length:25},(_,i)=>({...sound('ID'+i),active:false}));
+  assert.throws(()=>combine(items,[sound('extra')],'device',new Map()),/Too many/);
+});

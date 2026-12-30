@@ -90,6 +90,77 @@ window.TinySoundsSync = (() => {
     }catch(err){if(request===membershipRequest && gen===generation)showMembershipError(describe(err));}
     finally{if(request===membershipRequest)lock(false);}
   }
+  let undo=null;
+  function offerUndo(device,account,result){
+    undo={device,account,owner:boardOwner()};
+    el('sync-result').textContent=result;
+    el('undo-device').hidden=!device;
+    el('undo-account').hidden=!account;
+    el('sync-undo').hidden=!device && !account;
+  }
+  function renderReview(local,cloud){
+    const available=Boolean(local?.length && cloud.length);
+    const panel=el('sync-review');
+    panel.hidden=!available;
+    el('sync-summary').open=true;
+    el('sync-use-cloud').hidden=!cloud.length;
+    panel.open=false;
+    if(!available){el('merge-items').replaceChildren?.();return;}
+    const choices=new Map(), list=el('merge-items'), layout=el('merge-layout');
+    list.replaceChildren();
+    layout.value='device';
+    for(const {id,device,account} of BoardSync.review(local,cloud)){
+      const row=document.createElement('label');
+      if(device && account){
+        const select=document.createElement('select');
+        const describeItem=i=>i.name+(i.photo?' · picture':'')+(i.extras?.spokenLabel?' · spoken name':'');
+        select.add(new Option('Choose a version…',''));
+        select.add(new Option('Device · '+describeItem(device),'device'));
+        select.add(new Option('Synced · '+describeItem(account),'account'));
+        select.onchange=()=>{choices.set(id,select.value);update();};
+        row.append(BoardSync.differences([device],[account])[0] || device.name,select);
+      } else {
+        const check=document.createElement('input');
+        check.type='checkbox';check.checked=true;
+        check.onchange=()=>{choices.set(id,check.checked?'keep':'omit');update();};
+        row.append(check,(device?'Device only · ':'Synced only · ')+(device||account).name);
+      }
+      list.append(row);
+    }
+    function update(){
+      const button=el('sync-use-merge');
+      try{
+        conflict.combined=BoardSync.combine(local,cloud,layout.value,choices);
+        const count=conflict.combined.filter(i=>i.active).length;
+        el('merge-count').textContent=conflict.combined.length+' sounds · '+count+' on Play';
+        button.disabled=running;
+      }catch(err){
+        conflict.combined=null;
+        el('merge-count').textContent=err.message;
+        button.disabled=true;
+      }
+    }
+    layout.onchange=update;
+    update();
+  }
+  async function backupRemote(remote,snap,gen,userId){
+    const alternate=await decodeCloud(remote,snap);
+    if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
+    return adapter.backup({items:alternate.items,...(alternate.profile || {prefs:{},customPresets:[],itemExtras:{}})},'Synced before review');
+  }
+  async function applyCombined(items,remote,snap,gen,userId){
+    const {items:decoded,profile}=await decodeCloud({items},snap);
+    const account=await backupRemote(remote,snap,gen,userId);
+    if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
+    const device=await adapter.replace(decoded,{owner:userId,editor:editorId(userId),remoteRevision:remote.revision,
+      base:remote.items,dirty:true},snap.revision,true,profile,'Device before review');
+    conflict=null;
+    offerUndo(device,account,'Combined '+decoded.length+' sounds on this device. Undo by restoring either version.');
+    message('Combined locally. Saving to the synced board…');
+    const next=adapter.snapshot();
+    if(gen===generation && boardOwner()===userId && next.revision===snap.revision+1)
+      await pushCloud(remote,next,false,gen,userId);
+  }
   function controls() {
     const signed = Boolean(session);
     el('sync-login').hidden = signed || recovery;
@@ -98,6 +169,12 @@ window.TinySoundsSync = (() => {
     el('sync-account').textContent = signed ? `Signed in as ${session.user.email || 'your account'}` : '';
     if(shared())el('sync-account').textContent+=' · Editing a shared board';
     el('editors-open').disabled=running || authBusy;
+    el('sync-undo').hidden=!signed || !!conflict || !undo || undo.owner!==boardOwner();
+    el('undo-device').disabled=el('undo-account').disabled=running || authBusy;
+    el('sync-use-merge').disabled=running || !conflict?.combined;
+    el('merge-items').inert=running;
+    el('merge-layout').disabled=running;
+    el('sync-status').setAttribute?.('aria-busy',String(running));
     el('sync-conflict').hidden = !conflict || !signed;
     for(const id of ['sync-now','sync-use-local','sync-use-cloud','sync-sign-out','sync-restore']) el(id).disabled = running || authBusy;
     for(const id of ['sync-sign-in','sync-sign-up','sync-google','sync-forgot']) el(id).disabled = authBusy;
@@ -225,10 +302,11 @@ window.TinySoundsSync = (() => {
     // Server policies refuse to delete anything referenced by the latest account board.
     if(retired.length)await api.storage.from(BUCKET).remove(retired);
   }
-  async function takeCloud(remote,snap,backup,gen,userId) {
+  async function takeCloud(remote,snap,backup,gen,userId,reviewed=false) {
     const {items,profile}=remote?await decodeCloud(remote,snap):{items:TinyLibrary.normalize([])};
     if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
-    await adapter.replace(items,{owner:userId,editor:editorId(userId),remoteRevision:remote?.revision||0,dirty:!remote,base:remote?.items,lastSync:Date.now()},snap.revision,backup?snap.items:null,profile);
+    const previous=await adapter.replace(items,{owner:userId,editor:editorId(userId),remoteRevision:remote?.revision||0,dirty:!remote,base:remote?.items,lastSync:Date.now()},snap.revision,backup?snap.items:null,profile,reviewed?'Device before review':undefined);
+    if(reviewed)offerUndo(previous,null,'Using the synced board. Your previous device board was saved.');
     conflict=null;error('');message(remote?'Up to date. Your buttons are available on your signed-in devices.':'Empty account board selected. Syncing your choice…');
   }
   async function pruneOrphans(remoteItems,userId) {
@@ -244,13 +322,9 @@ window.TinySoundsSync = (() => {
     for(let i=0;i<paths.length;i+=100){const {error:err}=await api.storage.from(BUCKET).remove(paths.slice(i,i+100));if(err)throw err;}
   }
   async function pushCloud(remote,snap,saveAlternate,gen,userId) {
-    const uploaded=new Set();let committed=false;
+    const uploaded=new Set();let committed=false,previous;
     try{
-      if(saveAlternate && remote){
-        const alternate=await decodeCloud(remote,snap);
-        if(!snapshotStill(snap,gen,userId))throw fail('This device changed while syncing.','LOCAL_CHANGED');
-        await adapter.backup({items:alternate.items,...(alternate.profile || {prefs:{},customPresets:[],itemExtras:{}})});
-      }
+      if(saveAlternate && remote)previous=await backupRemote(remote,snap,gen,userId);
       // Recover quota consumed by interrupted uploads, including earlier browser sessions.
       if(!shared())await pruneOrphans(remote?.items,userId);
       const items=await encodeLocal(snap,remote,uploaded);
@@ -263,6 +337,7 @@ window.TinySoundsSync = (() => {
       if(gen!==generation || boardOwner()!==userId)return;
       await adapter.markUploaded(snap.revision,userId,data.revision,items,editorId(userId));
       conflict=null;error('');message(adapter.snapshot().meta.dirty?'Newer changes are saved here and waiting to sync.':'Up to date. Your buttons are available on your signed-in devices.');
+      if(previous)offerUndo(null,previous,'This device’s board is now synced. The previous synced board was saved.');
       if(!shared())await cleanup(remote?.items,items).catch(()=>{});
     }finally{
       if(!shared() && !committed && uploaded.size && boardOwner()===userId)await api.storage.from(BUCKET).remove([...uploaded]).catch(()=>{});
@@ -280,18 +355,15 @@ window.TinySoundsSync = (() => {
     const cloud=remote?.items || [];
     const merged=canMerge && local && BoardSync.merge(snap.meta.base,local,cloud);
     if(merged){
-      conflict=null;
-      const {items,profile}=await decodeCloud({items:merged},snap);
-      if(!snapshotStill(snap,gen,userId))throw fail('Changes pending.','LOCAL_CHANGED');
-      await adapter.replace(items,{...snap.meta,remoteRevision:remote.revision,base:cloud,dirty:true},snap.revision,snap.items,profile);
-      message('Combined changes from both devices. Saving to your account…');
+      await applyCombined(merged,remote,snap,gen,userId);
       return;
     }
     el('sync-differences').textContent=local ? BoardSync.differences(local,cloud).join('\n') || 'Both boards have the same sounds.' : 'Some files could not be compared.';
 
     conflict={remote,snapshotRevision:snap.revision,userId};
-    el('sync-conflict-message').textContent=`This device has ${snap.items.length} buttons. Your account has ${remote?.items?.length||0}. Both versions will be kept until you choose.`;
-    message('Choose a board below to finish syncing.');controls();
+    renderReview(local,cloud);
+    el('sync-conflict-message').textContent=`This device · ${snap.items.length} sounds. Synced board · ${cloud.length} sounds.`;
+    message('Sync paused. Review the differences when you’re ready.');controls();
   }
   async function cycle(choice) {
     if(document.hidden || !adapter || !session || running || recovery || muted)return;
@@ -299,6 +371,10 @@ window.TinySoundsSync = (() => {
     if(isLocalBusy()){schedule(1500);return;}
     if(conflict && !choice && conflict.snapshotRevision===adapter.snapshot().revision){controls();return;}
     running=true;error('');controls();
+    if(choice){
+      message('Checking the latest versions and saving backups…');
+      if(el('account').open)el('sync-status').scrollIntoView({block:'nearest'});
+    }
     const gen=generation,userId=boardOwner();let snap;
     try{
       await adapter.checkCurrent();snap=adapter.snapshot();
@@ -310,7 +386,10 @@ window.TinySoundsSync = (() => {
         await compare(remote,snap,userId,gen,false);
         message('A board changed. Review the updated differences before choosing.');
       }
-      else if(choice==='cloud'){await takeCloud(remote,snap,true,gen,userId);}
+      else if(choice==='merge' && conflict.combined){
+        await applyCombined(conflict.combined,remote,snap,gen,userId);
+      }
+      else if(choice==='cloud'){await takeCloud(remote,snap,true,gen,userId,true);}
       else if(choice==='local'){await pushCloud(remote,snap,true,gen,userId);}
       else if(!linked){
         const starters=!snap.meta.owner&&!snap.meta.dirty&&!snap.customPresets?.length&&!Object.keys(snap.itemExtras || {}).length&&TinyLibrary.isStarter(snap.items);
@@ -335,6 +414,10 @@ window.TinySoundsSync = (() => {
       }
     }finally{
       running=false;controls();await refreshBackup();
+      if(choice && el('account').open){
+        const focus=!el('sync-error').hidden?'sync-error':conflict?'sync-conflict':'sync-status';
+        el(focus).scrollIntoView({block:'nearest'});
+      }
       if(session&&!conflict)schedule(adapter.snapshot().meta.dirty && el('sync-error').hidden ? 2500 : 30000);
     }
   }
@@ -345,7 +428,7 @@ window.TinySoundsSync = (() => {
     list.replaceChildren();
     for(const entry of entries){
       const label=entry.time ? new Date(entry.time).toLocaleString(undefined,{dateStyle:'short',timeStyle:'medium'})+' · '+entry.count+' sounds' : 'Previous board (sounds only)';
-      list.add(new Option(label,entry.key));
+      list.add(new Option((entry.label?entry.label+' · ':'')+label,entry.key));
     }
     if(entries.some(entry=>entry.key===selected))list.value=selected;
     el('history-controls').hidden=!entries.length;
@@ -371,6 +454,19 @@ window.TinySoundsSync = (() => {
     adapter=localAdapter;
     el('open-account').onclick=()=>{ el('backup-history').selectedIndex=-1; el('account').showModal(); return refreshBackup(); };
     el('close-account').onclick=()=>el('account').close();
+    el('sync-later').onclick=()=>el('account').close();
+    el('sync-use-merge').onclick=()=>conflict?.combined && cycle('merge');
+    for(const key of ['device','account'])el('undo-'+key).onclick=async()=>{
+      if(running || !undo?.[key] || undo.owner!==boardOwner() || conflict)return;
+      if(!confirm('Restore the previous '+(key==='device'?'device':'synced')+' board for everyone using this board? Your current version will be backed up first.'))return;
+      running=true;controls();
+      try{
+        await adapter.restore(undo[key]);
+        undo=null;error('');message('Restored on this device. Waiting to sync.');
+        await refreshBackup();schedule(0);
+      }catch(err){error(describe(err));}
+      finally{running=false;controls();}
+    };
     el('sync-restore').onclick=async()=>{
       if(running || !confirm('Restore this backup? Your current board will be saved first.'))return;
       try{
@@ -429,7 +525,7 @@ window.TinySoundsSync = (() => {
       // Never await Auth methods inside this callback; SDK holds its session lock.
       setTimeout(()=>{
         const changed=session?.user.id!==next?.user.id;
-        if(changed){if(el('editors').open)el('editors').close();el('editor-address').value='';if(el('family').open)el('family').close();generation++;conflict=null;error('');}
+        if(changed){undo=null;if(el('editors').open)el('editors').close();el('editor-address').value='';if(el('family').open)el('family').close();generation++;conflict=null;error('');}
         session=next;if(event==='PASSWORD_RECOVERY')recovery=true;
         controls();if(next&&!recovery){message('Checking your private account board…');schedule(0);}else if(!next)message('Sign in to carry your buttons between devices.');
       },0);
