@@ -11,7 +11,7 @@ Tap a tile to play its sound with gentle bounce and wave-ring feedback. The four
 - **Play** adapts to 1–12 tiles in portrait and landscape. Shuffle selects a random set from the saved board. Undo is available until the next board change. Recently played counts the last 50 normal play taps on this device and can be cleared. Optional vibration and screen wake lock appear on supported devices.
 - **Recordings** retain up to five choices in the open editor, including the original when editing. Saving keeps only the selected take. New takes get adjustable silence trimming and volume balancing. Microphone noise suppression and single-face framing depend on browser support. Reset restores the full clip at normal gain.
 - **Import audio or video** reads a local file up to 25 MB, starting at the entered second. The browser must support decoding its audio track. Up to 15 seconds of mono WAV audio is kept. The original file and video frames stay off the server.
-- **Modes → Learning activities** offers Find the sound, Sound memory, Animal matching, First words, Family voices and Musical playground. Family voices needs two saved photo recordings. First words uses a recorded label or the device speech engine. Hold the gear to end an activity without changing the saved board.
+- **Modes → Learning activities** offers Find the sound, Copy the pattern, Name the animal, First words, Family voices and Musical playground. Family voices needs two saved photo recordings. First words uses a recorded label or the device speech engine. Hold the gear to end an activity without changing the saved board.
 
 ## Choose and create buttons
 
@@ -55,14 +55,15 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 
 Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
 
-## Releases v22–v27
+## Releases v22–v28
 
 - **v22** improves interrupted playback, startup, hidden-tab activity and recovery when a cloud board disappears.
 - **v23** adds system, light and dark appearance options and revised navigation.
 - **v24** supports up to eight players with separate tile selections and settings. Toddler mode limits play to six buttons. Editing or deleting a sound affects the shared library for all players.
 - **v25** adds adaptive difficulty and per-player insights stored on this device. Results are play history, not a developmental assessment.
 - **v26** adds Account → Family sharing to the web app. Share a snapshot of active names, emoji and main sounds or request one voice recording. Anyone with a link can use it. Links expire after seven days, with up to four active at once. Review and save contributions before expiration. Revoke links to close access. Changes after sharing require a new snapshot. Apply the family migration in supabase/migrations before enabling this on another backend.
-- **v27** adds privacy controls, local erasure and a grown-up check. The check is optional on the web and required in the [local iOS edition](native/APP-STORE.md).
+- **v27** adds privacy controls, local erasure and a grown-up check. This version initially required the check on iOS.
+- **v28** makes the question optional in Modes on both platforms. The three-second hold always applies. The [local iOS edition](native/APP-STORE.md) uses a native microphone for sounds, variations and recorded names. Add a sound also supports drawing an icon and choosing the exact tile to move off a full play board. Bedtime starts its own optional countdown and stays silent at zero until a parent exits.
 
 ### Release verification
 

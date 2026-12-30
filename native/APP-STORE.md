@@ -5,12 +5,12 @@ The Capacitor project packages the local edition. It has no account, sync, invit
 ## Build and sign
 
 1. On a Mac with Python 3.9+, Node 22+ and Xcode 26 or later, run `npm ci` and `npm run sync` in this directory. Run sync after web changes. Generated web assets are ignored. The checked-in artwork can be regenerated with `node artwork.mjs`. The synthetic Monkey effect can be regenerated with Node and FFmpeg using `node monkey.mjs`.
-2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.5 and increment the build number for each upload.
+2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 28.0 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
 ## Review notes and acceptance checks
 
-Launch directly into play. No login is required. Hold the gear for three seconds and solve the addition problem to access adult controls. Choose Sounds to record or edit and Modes for activities and backups. Microphone, camera and photo access are optional. First words can use a recorded label or an installed English voice.
+Launch directly into play. No login is required. Hold the gear for three seconds and solve the optional addition problem (enabled by default) to access adult controls. Choose Sounds to record or edit and Modes for activities and backups. Microphone, camera and photo access are optional. First words can use a recorded label or an installed English voice.
 
 - Check a small iPhone and iPad in both orientations, Airplane Mode, interrupted playback, headphones, mute switch, lock/resume and bedtime fade. Measure startup, idle energy and memory with Instruments.
 - Test VoiceOver, Switch Control, larger text, reduced motion, contrast, gear hold, wrong answers, cancel and permission denial. Confirm that child play cannot access pictures, export or external links.
@@ -33,8 +33,10 @@ Each Debug build with that scheme fetches public main. The Mac packages the web 
 
 Check ios/App/.tiny-sounds/last-sync.txt for the last successful revision. Network failures retain the installed assets. Select the original App scheme to stop checking. For release archives use a reviewed checkout, run npm ci and npm run sync, and verify the Xcode version and build number separately. The scheme runs only for Debug builds. Nothing is downloaded by the installed app.
 
-### v27.4 native keyboard upgrade
+### v28 native microphone and keyboard upgrade
 
-Existing v27 exports need a one-time Swift upgrade. Quit Xcode and run `python3 -I native/keyboard_upgrade.py` from this repository or launch the packaged installer with `python3 -I ~/Downloads/TinySounds274.pyz`. Choose the original project folder. It backs up the original SceneDelegate and leaves signed project settings alone. Modified Swift files are protected. Future asset syncs use the same scheme.
+Existing v27 exports need a one-time Swift upgrade. Quit Xcode and run `python3 -I native/keyboard_upgrade.py` from this repository or launch the packaged installer with `python3 -I ~/Downloads/TinySounds28.pyz`. Choose the original project folder. It backs up the original SceneDelegate and leaves signed project settings alone. Modified Swift files are protected. Future asset syncs use the same scheme.
 
 On an iPhone with the hardware keyboard disconnected, hold the gear. Verify the branded For grown-ups card shows a number pad automatically. Check landscape, larger text, dark mode and high contrast. Closing with the × button must leave the board locked. A wrong answer must offer a new question. A correct answer must open the parent controls. Web and pre-v27.3 shells retain the HTML prompt. The v27.3 shell uses an Apple alert until upgraded.
+
+Test the microphone on a physical iPhone. Allow access, record a main sound, a variation and a spoken name. Preview all three, save and relaunch. Verify the two sounds alternate and the name plays when enabled in Modes. Deny permission and verify that the editor offers Settings guidance. Cancel an import and make sure the draft survives. Turning off the grown-up question keeps the three-second hold. Review access to backups, external credits and erasure before Kids Category submission.

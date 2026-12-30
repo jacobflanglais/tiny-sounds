@@ -43,10 +43,11 @@ let currentWaveformBuffer = null;
 
 function notify(message) {
   $('#notice').textContent = message; $('#notice').hidden = false;
-  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => $('#notice').hidden = true, 5500);
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => $('#notice').hidden = true, 2200);
 }
 function editorError(message = '') {
   $('#editor-error').textContent = message; $('#editor-error').hidden = !message;
+  if (message) $('#editor-error').scrollIntoView({block:'nearest'});
 }
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -415,6 +416,7 @@ function startBufferWithGain(context, buffer, options = {}) {
   source.start(now, s, playDur);
   return entry;
 }
+const localVoice = () => window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.startsWith('en'));
 function speakDeviceLabel(text) {
   return new Promise(resolve => {
     if (!window.speechSynthesis || !text) return resolve();
@@ -422,7 +424,7 @@ function speakDeviceLabel(text) {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       if (window.localEdition) {
-        const voice = speechSynthesis.getVoices().find(v=>v.localService && v.lang.startsWith('en'));
+        const voice = localVoice();
         if (!voice) return resolve();
         u.voice = voice;
       }
@@ -622,7 +624,7 @@ function countActivity(key,correct) {
 function showInsights() {
   $('#insight-name').textContent=prefs.playerName+' · on this device only';
   const host=$('#performance');host.replaceChildren();
-  const names={find:'Find the sound',animals:'Animal matching',memory:'Sound memory',family:'Family voices',band:'Musical playground',words:'First words',story:'Story builder',bedtime:'Bedtime'};
+  const names={find:'Find the sound',animals:'Name the animal',memory:'Copy the pattern',family:'Family voices',band:'Musical playground',words:'First words',story:'Story builder',bedtime:'Bedtime'};
   for (const [key,stat] of Object.entries(insights).sort((a,b)=>b[1].starts-a[1].starts)) {
     const row=document.createElement('p');
     row.textContent=names[key]+' · '+stat.starts+' starts';
@@ -726,9 +728,9 @@ let gameItems = [], pattern = [], patternIndex = 0, roundToken = 0, accepting = 
 const gamePrompt = $('#find-prompt'), repeatButton = $('#find-repeat');
 const gameHelp = {
   find:'Listen and tap the matching sound on your play board.',
-  animals:'Match animal calls to six animals from the library.',
+  animals:'Hear or read an animal’s name. Tap its picture to hear its call.',
   family:'Match familiar voices to your saved photos. Needs two photo recordings.',
-  memory:'Watch and listen, then repeat the pattern. Start with two and build up to six.',
+  memory:'Watch the tiles light up. Tap them in the same order. Start with one and add a step each round.',
   words:'Tap a picture to hear its name, then its sound. Uses a spoken label or the device voice.',
   band:'Layer drum, piano, guitar and bell sounds. Tap again to stop a sound.'
 };
@@ -763,14 +765,18 @@ function startFindGame(mode = $('#activity').value) {
   document.documentElement.classList.toggle('bedtime',mode==='bedtime');
   updateOutputGain();
   repeatButton.hidden=free;
+  repeatButton.lastChild.textContent = mode==='memory' ? ' Show again' : ' Hear again';
+  repeatButton.setAttribute('aria-label',mode==='memory' ? 'Show the pattern again' : 'Hear again');
   $('#find-score').hidden=free;
   $('#find-score').textContent='⭐ 0';
   $('#parents').hidden=true; $('#gear').hidden=false; $('#play').inert=false;
   render();
-  if (free) gamePrompt.textContent = mode==='bedtime' ? 'Bedtime' : mode==='words' ? 'Tap a picture to hear its name' : 'Tap to layer sounds';
+  if (mode==='bedtime') setBedtimeTimer($('#pref-bedtime').value);
+  else if (free) gamePrompt.textContent = mode==='words' ? 'Tap a picture to hear its name' : 'Tap to layer sounds';
   else nextFindRound(350);
 }
 function stopFindGame() {
+  if (findMode==='bedtime') setBedtimeTimer(0);
   clearTimeout(findTimer);
   roundToken++; accepting=false; findMode=false; findTargetId=null; gameItems=[];
   $('#find-bar').hidden=true;
@@ -793,7 +799,7 @@ function nextFindRound(delay=1200) {
     firstTry=true;
     const choose = () => gameItems[Math.floor(Math.random()*gameItems.length)];
     if (findMode==='memory') {
-      if (!pattern.length || pattern.length>=[3,4,6][challengeLevel]) pattern=[choose()];
+      if (!pattern.length || pattern.length>=[3,4,6][challengeLevel]) pattern=[];
       pattern.push(choose());
     } else {
       const pool=gameItems.filter(item=>item.id!==findTargetId);
@@ -812,8 +818,9 @@ async function repeatRound() {
   if (memory) {
     for (const [index,item] of pattern.entries()) {
       if (token!==roundToken || document.hidden) return;
-      gamePrompt.textContent='Watch '+(index+1)+' / '+pattern.length;
+      gamePrompt.textContent='Watch · '+(index+1)+' / '+pattern.length;
       const tile=$('#grid').children[gameItems.indexOf(item)];
+      if (tile) tile.dataset.step = index+1;
       tile?.classList.add('memory-cue');
       await playSound(item,{skipLabels:true,forceMain:true,maxSeconds:1,waitForEnd:true});
       tile?.classList.remove('memory-cue');
@@ -821,14 +828,17 @@ async function repeatRound() {
     }
     if (token!==roundToken || document.hidden) return;
     gamePrompt.textContent='Your turn · 1 / '+pattern.length;
+  } else if (findMode==='animals') {
+    gamePrompt.textContent='Find '+pattern[0].name;
+    speakDeviceLabel(gamePrompt.textContent);
   } else {
-    gamePrompt.textContent=findMode==='family' ? 'Who is speaking?' : findMode==='animals' ? 'Which animal?' : 'Find the sound';
+    gamePrompt.textContent=findMode==='family' ? 'Who is speaking?' : 'Find the sound';
     playSound(pattern[0],{noIndicator:true,skipLabels:true,forceMain:true});
   }
   accepting=true; repeatButton.disabled=false;
 }
 async function handleFindTap(item,tile,url) {
-  if (findMode==='bedtime') { playSound(item,{fromTile:true,forceMain:true,skipLabels:true}); return; }
+  if (findMode==='bedtime') { if (bedtimeEndsAt && Date.now() >= bedtimeEndsAt) return; playSound(item,{fromTile:true,forceMain:true,skipLabels:true}); return; }
   if (findMode==='band') {
     if (isTilePlaying(item.id)) stopTileSound(item.id);
     else playSound(item,{keepOthers:true,skipLabels:true,forceMain:true});
@@ -850,7 +860,7 @@ async function handleFindTap(item,tile,url) {
     accepting=false;
     repeatButton.disabled=true;
     tile.classList.remove('wrong-shake'); void tile.offsetWidth; tile.classList.add('wrong-shake');
-    gamePrompt.textContent='Listen again';
+    gamePrompt.textContent=findMode==='memory' ? 'Watch again' : 'Listen again';
     findTimer=setTimeout(repeatRound,650);
     return;
   }
@@ -863,7 +873,9 @@ async function handleFindTap(item,tile,url) {
   $('#find-score').textContent='⭐ '+(++findScore);
   gamePrompt.textContent=findMode==='memory' ? 'You got it!' : 'Yes! '+item.name;
   tile.classList.remove('found-burst'); void tile.offsetWidth; tile.classList.add('found-burst');
-  stopSound(); playChime();
+  stopSound();
+  if (findMode==='animals') playSound(item,{skipLabels:true,forceMain:true,maxSeconds:1.3});
+  else playChime();
   if (!prefs.calmMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     flash(item,url);
     launchConfetti();
@@ -896,6 +908,7 @@ function renderStoryBar() {
       chip.textContent = `${effectiveEmoji(item)} ${item.name}`;
       if (idx > 0) { const arrow = document.createElement('span'); arrow.textContent = '→'; arrow.style.opacity = '.5'; host.append(arrow); }
       host.append(chip);
+      host.scrollLeft = host.scrollWidth;
     });
   }
   $('#story-play').disabled = storyPlaying || storyQueue.length < 1;
@@ -954,7 +967,7 @@ function setBedtimeTimer(minutes) {
   if (mins <= 0) {
     bedtimeEndsAt = 0;
     updateWakeLock();
-    $('#bedtime-status').textContent = 'Off';
+    gamePrompt.textContent = 'Bedtime';
     $('#moon-dot').hidden = true;
     updateOutputGain();
     return;
@@ -966,19 +979,15 @@ function setBedtimeTimer(minutes) {
     const left = Math.max(0, bedtimeEndsAt - Date.now());
     if (left <= 0) {
       clearInterval(bedtimeInterval);
-      bedtimeEndsAt = 0;
-      $('#pref-bedtime').value = '0';
-      $('#bedtime-status').textContent = 'Finished';
+      // Keep the expired deadline until the parent leaves bedtime.
       $('#moon-dot').hidden = true;
       stopSound();
       updateOutputGain();
-      if (findMode) stopFindGame();
-      if (storyMode) stopStoryMode();
-      notify('Bedtime timer finished — sounds paused.');
+      gamePrompt.textContent = 'Good night';
       return;
     }
-    const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
-    $('#bedtime-status').textContent = `${mm}:${String(ss).padStart(2, '0')} left`;
+    const seconds = Math.ceil(left/1000), mm = Math.floor(seconds/60), ss = seconds%60;
+    gamePrompt.textContent = `${mm}:${String(ss).padStart(2, '0')} left`;
     if (left < 30000) updateOutputGain();
   };
   tick();
@@ -1288,6 +1297,7 @@ function renderSettingsPanel() {
   $('#pref-high-contrast').checked = Boolean(prefs.highContrast);
   $('#pref-max-volume').value = Math.round((prefs.maxVolume || 0.65) * 100);
   $('#max-volume-val').textContent = `${$('#pref-max-volume').value}%`;
+  $('#label-example').textContent='';
   $('#pref-spoken-labels').value = prefs.spokenLabels || 'off';
   $('#pref-tts-fallback').checked = Boolean(prefs.ttsFallback);
   $('#pref-say-it-pause').checked = Boolean(prefs.sayItPause);
@@ -1422,19 +1432,38 @@ function openSwap(item) {
 function startDrag(event, id, card) {
   if (event.button !== 0 || busyBoard) return;
   event.preventDefault(); const handle = event.currentTarget; handle.setPointerCapture(event.pointerId); card.classList.add('dragging');
-  let target = null;
+  let target, frame, x, y;
+  const scroller = $('#parents');
+  const update = () => {
+    const top = Math.max(0,$('.settings-controls').getBoundingClientRect().bottom);
+    const bottom = scroller.getBoundingClientRect().bottom;
+    const delta = y < top+44 ? -Math.min(14,(top+44-y)/3) : y > bottom-52 ? Math.min(14,(y-bottom+52)/3) : 0;
+    scroller.scrollTop += delta;
+    let nearest = null, distance = Infinity;
+    for (const tile of card.parentElement.querySelectorAll('.edit-card')) {
+      const b = tile.getBoundingClientRect();
+      if (b.bottom<=top || b.top>=bottom) continue;
+      const d = Math.hypot(x-b.left-b.width/2,Math.max(top,Math.min(bottom,y))-b.top-b.height/2);
+      if (d<distance) { nearest=tile; distance=d; }
+    }
+    target?.classList.remove('drop-target');
+    target=nearest;
+    if (target!==card) target?.classList.add('drop-target');
+    frame = delta ? requestAnimationFrame(update) : null;
+  };
   const move = e => {
-    document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
-    target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.edit-card');
-    if (target && target !== card) target.classList.add('drop-target');
+    x=e.clientX; y=e.clientY;
+    if (!frame) update();
   };
   const finish = e => {
+    cancelAnimationFrame(frame);
+    handle.removeEventListener('lostpointercapture',cancel);
     handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', finish); handle.removeEventListener('pointercancel', cancel);
     card.classList.remove('dragging'); document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
     if (e.type === 'pointerup' && target && target !== card) reorder(id, activeItems().findIndex(item => item.id === target.dataset.id));
   };
   const cancel = e => finish(e);
-  handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', finish); handle.addEventListener('pointercancel', cancel);
+  handle.addEventListener('lostpointercapture',cancel); handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', finish); handle.addEventListener('pointercancel', cancel);
 }
 
 /* Preferences bindings */
@@ -1457,8 +1486,25 @@ $('#pref-max-volume').oninput = (e) => {
   updateOutputGain();
 };
 $('#pref-max-volume').onchange = () => persistPrefs();
-$('#pref-spoken-labels').onchange = async (e) => { prefs.spokenLabels = e.target.value; await persistPrefs(); };
-$('#pref-bedtime').onchange = (e) => setBedtimeTimer(e.target.value);
+$('#try-label').onclick = () => {
+  const status = $('#label-example');
+  const item = activeItems().find(i=>extrasFor(i).spokenLabel) || activeItems()[0];
+  if (prefs.spokenLabels==='off') status.textContent='Choose before or after the sound to try it.';
+  else if (!item) status.textContent='Add a tile to Play first.';
+  else if (!extrasFor(item).spokenLabel && !prefs.ttsFallback) status.textContent='Record a name on a Play tile or turn on device voice.';
+  else if (!extrasFor(item).spokenLabel && (!window.speechSynthesis || (window.localEdition && !localVoice()))) status.textContent='No English device voice available. Record a name instead.';
+  else {
+    status.textContent='Listen for “'+item.name+'” '+prefs.spokenLabels+' the sound.';
+    playSound(item,{forceMain:true});
+  }
+};
+$('#pref-spoken-labels').onchange = async e => {
+  prefs.spokenLabels = e.target.value;
+  $('#label-example').textContent = prefs.spokenLabels!=='off' && !prefs.ttsFallback && !activeItems().some(i=>extrasFor(i).spokenLabel)
+    ? 'No recorded names on Play yet. Turn on device voice or record a name in Edit sound.' : '';
+  await persistPrefs();
+};
+
 
 /* Print-to-card export */
 $('#print-cards').onclick = () => {
@@ -1579,7 +1625,10 @@ function cancelHold() { clearTimeout(holdTimer); holdTimer = null; holdOrigin = 
 const gateSetting = $('#pref-gate');
 let answer;
 function enterParentMode() {
-  $('#parents').hidden=false; $('#gear').hidden=true; $('#play').inert=true; $('#back').focus();
+  $('#parents').hidden=false; $('#gear').hidden=true; $('#play').inert=true;
+  if (findMode) stopFindGame();
+  if (storyMode) stopStoryMode();
+  $('#back').focus();
 }
 let checkingAdult = false;
 async function requestParentAccess() {
@@ -1604,7 +1653,7 @@ async function requestParentAccess() {
   }
 }
 function askAdult() {
-  const a=12+Math.floor(Math.random()*38), b=12+Math.floor(Math.random()*38);
+  const a=2+Math.floor(Math.random()*5), b=1+Math.floor(Math.random()*3);
   answer=String(a+b);
   $('#gate-question').textContent='What is '+a+' plus '+b+'?';
   $('#answer').value='';
@@ -1624,10 +1673,11 @@ gateSetting.onchange=async()=>{
 };
 $('#open-privacy').onclick=async()=>{
   $('#privacy').showModal();
+  $('#privacy').scrollTop=0;
   try {
     const response=await fetch('./SOUND-CREDITS.md');
     if(!response.ok) throw Error();
-    $('#credits').textContent=await response.text();
+    renderCredits(await response.text());
   } catch { $('#credits').textContent='Credits unavailable. Reopen this panel to retry.'; }
 };
 $('#close-privacy').onclick=()=>$('#privacy').close();
@@ -1647,6 +1697,24 @@ $('#erase-device').onclick=async()=>{
     location.reload();
   }catch(err){status.textContent=storageMessage(err);}
 };
+function renderCredits(markdown) {
+  const host = $('#credits');
+  host.replaceChildren();
+  for (const line of markdown.split('\n')) {
+    if (!line.trim() || /^\| (---|Sound \|)/.test(line)) continue;
+    const p = document.createElement(line.startsWith('#') ? 'h3' : 'p');
+    const content = line.replace(/^#+ /,'').replace(/^\||\|$/g,'').replace(/ \| /g,' · ').replace(/`|\*\*/g,'');
+    let offset = 0;
+    for (const match of content.matchAll(/\[([^\]]+)\]\((https:\/\/[^ ]+?)\)(?=\s|$|[.,])/g)) {
+      p.append(content.slice(offset,match.index));
+      const link = document.createElement('a');
+      link.href = match[2]; link.textContent = match[1]; link.rel = 'noopener noreferrer'; link.target = '_blank';
+      p.append(link);
+      offset = match.index + match[0].length;
+    }
+    p.append(content.slice(offset)); host.append(p);
+  }
+}
 function beginHold(event) {
   if (!initialized || holdTimer) return;
   if (event.type === 'pointerdown') {
@@ -1656,9 +1724,7 @@ function beginHold(event) {
   }
   $('#gear').classList.add('holding'); holdTimer = setTimeout(() => {
     cancelHold(); stopSound(); $('#flash').hidden = true;
-    if (findMode) stopFindGame();
-    if (storyMode) stopStoryMode();
-    if (window.localEdition || gateSetting.checked) requestParentAccess();
+    if (gateSetting.checked) requestParentAccess();
     else enterParentMode();
   }, 3000);
 }
@@ -1729,9 +1795,52 @@ $('#emoji-input').oninput = (e) => {
   draft.emoji = val; draftExtras.emojiOverride = val;
   updatePhotoPreview();
 };
+// Drawings use the same local image format, framing and backup path as photos.
+const sketch = $('#sketch'), pen = sketch.getContext('2d');
+function clearSketch() {
+  pen.fillStyle = draftExtras?.colorOverride || draft.color;
+  pen.fillRect(0,0,sketch.width,sketch.height);
+  $('#use-sketch').disabled=true;
+}
+$('#draw-icon').ontoggle = () => {
+  if ($('#draw-icon').open && $('#use-sketch').disabled) clearSketch();
+};
+$('#reset-sketch').onclick=clearSketch;
+function drawPoint(e) {
+  const b = sketch.getBoundingClientRect();
+  return [(e.clientX-b.left)*sketch.width/b.width,(e.clientY-b.top)*sketch.height/b.height];
+}
+sketch.onpointerdown = e => {
+  if (!e.isPrimary || e.button!==0) return;
+  sketch.setPointerCapture(e.pointerId);
+  pen.lineWidth=16; pen.lineCap='round'; pen.lineJoin='round'; pen.strokeStyle='#263e34';
+  pen.beginPath(); pen.moveTo(...drawPoint(e)); pen.lineTo(...drawPoint(e)); pen.stroke();
+  $('#use-sketch').disabled=false;
+};
+sketch.onpointermove = e => {
+  if (!sketch.hasPointerCapture(e.pointerId)) return;
+  pen.lineTo(...drawPoint(e)); pen.stroke();
+};
+$('#use-sketch').onclick = () => {
+  const session = editorSession;
+  if (photoPending) return;
+  photoPending=true;
+  $('#save').disabled=true;
+  sketch.toBlob(blob=>{
+    if (session!==editorSession) return;
+    photoPending=false;
+    $('#save').disabled=recordingPending;
+    if (!blob) { editorError('Could not save the drawing. Please try again.'); return; }
+    draft.photo=blob; draftExtras.photoFrame={zoom:1,x:0,y:0};
+    $('#draw-icon').open=false;
+    updatePhotoPreview();
+    $('#photo-preview').scrollIntoView({block:'center'});
+  },'image/jpeg',.92);
+};
 function updatePhotoPreview() {
   if (photoURL) URL.revokeObjectURL(photoURL);
   photoURL = draft.photo ? URL.createObjectURL(draft.photo) : null;
+  $('#icon-options').hidden = Boolean(photoURL);
   const box = $('#photo-preview');
   box.style.background = draftExtras?.colorOverride || draft.color || COLORS[0];
   if (photoURL) {
@@ -1857,6 +1966,7 @@ function addTake(audio,buffer) {
   }
   recordingPending=false;
   selectTake(takes.length-1);
+  $('#extra-clips-section').hidden=false;
   $('#record-help').textContent = 'Preview and adjust the selected take. Only this take is saved. Up to five choices stay here while editing.';
 }
 $('#takes').onchange = e => selectTake(Number(e.target.value));
@@ -1904,11 +2014,12 @@ $('#clip-volume').oninput = () => {
 };
 
 function renderExtraClipsUI() {
+  $('#extra-clips-section').hidden = !draft?.audio;
   const list = $('#extra-clips-list'); list.replaceChildren();
   const clips = draftExtras?.extraClips || [];
   clips.forEach((clip, idx) => {
     const row = document.createElement('div'); row.className = 'extra-clip-row';
-    const label = document.createElement('span'); label.textContent = `Extra clip ${idx + 1}`;
+    const label = document.createElement('span'); label.textContent = `Variation ${idx + 1}`;
     const acts = document.createElement('div'); acts.className = 'photo-btn-row';
     const pbtn = document.createElement('button'); pbtn.type = 'button'; pbtn.className = 'text-button'; pbtn.textContent = '▷ Play';
     pbtn.onclick = () => playSound({ id: 'preview', audio: clip.audio }, { skipLabels: true, noIndicator: true });
@@ -1917,14 +2028,14 @@ function renderExtraClipsUI() {
     acts.append(pbtn, rbtn); row.append(label, acts); list.append(row);
   });
   $('#record-extra').disabled = clips.length >= MAX_EXTRA_CLIPS;
-  $('#record-extra').textContent = clips.length >= MAX_EXTRA_CLIPS ? 'Max 2 added' : '+ Record clip';
+  $('#record-extra').textContent = clips.length >= MAX_EXTRA_CLIPS ? 'Max 2 added' : 'Record variation';
 }
 function renderLabelClipUI() {
   const has = Boolean(draftExtras?.spokenLabel);
   $('#preview-label-clip').hidden = !has;
   $('#clear-label-clip').hidden = !has;
   $('#record-label-clip').textContent = has ? 'Re-record' : 'Record name';
-  $('#label-clip-status').textContent = has ? 'Voice label saved! Enable Spoken labels in Modes to hear it.' : 'Record yourself saying the name (e.g., “Cow” or “Grandma”).';
+  $('#label-clip-status').textContent = has ? (prefs.spokenLabels==='off' ? 'Name recorded. Choose before or after in Modes → Spoken labels to hear it on Play.' : 'This name will play '+prefs.spokenLabels+' the sound.') : 'Record yourself saying the name (e.g., “Cow” or “Grandma”).';
 }
 $('#preview-label-clip').onclick = () => {
   if (draftExtras?.spokenLabel) playSound({ id: 'preview', audio: draftExtras.spokenLabel }, { skipLabels: true, noIndicator: true });
@@ -1935,12 +2046,27 @@ function openEditor(item) {
   editorSession++;
   draft = item ? { ...item } : { id: crypto.randomUUID(), name: '', emoji: '☺', color: COLORS[board.length % COLORS.length], photo: null, audio: null, demo: false, kind: 'custom', catalogKey: null, active: activeItems().length < playLimit() };
   draftExtras = cloneExtras(item ? itemExtras[item.id] : {});
-  $('#editor-title').textContent = item ? 'A little update' : 'Add a sound'; $('#name').value = draft.name;
+  $('#save').textContent = item ? 'Save changes' : 'Save sound';
+  $('#editor-title').textContent = item ? 'Edit sound' : 'Add a sound'; $('#name').value = draft.name;
   $('#photo-file').value = ''; $('#camera-file').value = ''; $('#record-label').textContent = 'Record sound'; $('#record-time').textContent = 'Up to 15 seconds';
   $('#record').classList.remove('recording'); $('#record').disabled = false; $('#preview').hidden = !draft.audio;
-  $('#record-help').textContent = 'A woof, a hello, a little giggle. Make it yours.'; $('#save').disabled = false;
-  $('#editor-active').checked = draft.active !== false; $('#editor-active').disabled = activeItems().length >= playLimit() && draft.active === false;
-  $('#editor-play-help').textContent = $('#editor-active').disabled ? 'The play screen is full. Save it here, then choose a sound to swap out.' : TinyLibrary.isLibrary(draft) ? 'Color, trim, extra clips & spoken label save right on this library sound. Changing name/photo/main sound saves a custom copy.' : 'Saved sounds can be swapped onto play whenever you like.';
+  $('#record-help').textContent = 'Record here or import a file below.'; $('#save').disabled = false;
+  $('#editor-active').checked = draft.active !== false;
+  const replace = $('#editor-replace');
+  replace.replaceChildren(new Option('Choose a tile…',''));
+  for (const tile of activeItems()) replace.add(new Option(tile.name,tile.id));
+  $('#editor-active').onchange = () => {
+    const full = draft.active === false && activeItems().length >= playLimit();
+    replace.required = full && $('#editor-active').checked;
+    $('#swap-choice').hidden = !replace.required;
+    $('#editor-play-help').textContent = full
+      ? 'Play is full. Choose which tile to replace if you want this one on Play. Both stay in Sounds.'
+      : TinyLibrary.isLibrary(draft) ? 'Changing the name, photo or main sound creates a copy. If this tile is on Play, the copy takes its place when checked.'
+      : 'Unchecked sounds stay in Sounds for later.';
+  };
+  $('#editor-active').onchange();
+  $('#draw-icon').open=false;
+  clearSketch();
   editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI();
   takes=[]; takeIndex=-1; takeNumber=0; currentWaveformBuffer=null;
   $('#import-start').value=0; $('#take-picker').hidden=true; $('#audio-tools').hidden=true;
@@ -1949,6 +2075,8 @@ function openEditor(item) {
     selectTake(0);
   }
   $('#editor').showModal();
+  $('#editor').scrollTop=0;
+  $('#emoji-picker').scrollTop=0;
 }
 function closeEditor() {
   if (saving) return;
@@ -1956,7 +2084,12 @@ function closeEditor() {
   photoPending = false; $('#editor').close(); stopSound();
 }
 document.querySelectorAll('.close-editor').forEach(el => el.onclick = closeEditor);
-$('#editor').addEventListener('cancel', e => { e.preventDefault(); closeEditor(); });
+$('#editor').addEventListener('cancel', e => {
+  // A file input's cancel event bubbles when a native picker is dismissed.
+  if (e.target !== e.currentTarget) return;
+  e.preventDefault();
+  closeEditor();
+});
 $('#pick-photo').onclick = () => $('#photo-file').click(); $('#take-photo').onclick = () => $('#camera-file').click();
 async function choosePhoto(event) {
   const file = event.target.files[0]; if (!file) return;
@@ -1989,38 +2122,78 @@ async function choosePhoto(event) {
 }
 $('#photo-file').onchange = choosePhoto; $('#camera-file').onchange = choosePhoto;
 
+// Keep decoding, take selection and storage identical across both capture paths.
+function nativeRecorder(plugin, seconds) {
+  const id = crypto.randomUUID();
+  return {
+    state:'inactive', mimeType:'audio/wav',
+    async start() {
+      await plugin.start({id, seconds});
+      this.state='recording';
+    },
+    cancel() { plugin.cancel({id}).catch(()=>{}); },
+    async stop() {
+      this.state='inactive';
+      try {
+        const {audio} = await plugin.stop({id});
+        const bytes = Uint8Array.from(atob(audio), ch=>ch.charCodeAt(0));
+        this.ondataavailable?.({data:new Blob([bytes], {type:this.mimeType})});
+        this.onstop?.();
+      } catch { this.onerror?.(); }
+    }
+  };
+}
 function releaseMicrophone() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
 function resetRecordButtons() {
   $('#import-clip').disabled=$('#takes').disabled=false;
   $('#import-clip').textContent='Import audio or video';
+  $('#preview').hidden = !draft?.audio;
   $('#record').disabled = false; $('#record').classList.remove('recording'); $('#record-label').textContent = 'Record sound';
+  if ($('#record-help').textContent.startsWith('Listening')) $('#record-help').textContent='Record here or import a file below.';
   $('#record-extra').disabled = (draftExtras?.extraClips || []).length >= MAX_EXTRA_CLIPS;
   $('#record-extra').classList.remove('recording-active');
-  if ((draftExtras?.extraClips || []).length < MAX_EXTRA_CLIPS) $('#record-extra').textContent = '+ Record clip';
+  if ((draftExtras?.extraClips || []).length < MAX_EXTRA_CLIPS) $('#record-extra').textContent = 'Record variation';
   $('#record-label-clip').disabled = false; $('#record-label-clip').classList.remove('recording-active');
   renderLabelClipUI();
 }
 function cleanupRecording() {
   clearInterval(recordTimer); recordingPending = false; recorderTarget = null;
-  if (recorder) { recorder.ondataavailable = null; recorder.onstop = null; recorder.onerror = null; if (recorder.state !== 'inactive') recorder.stop(); recorder = null; }
+  if (recorder) {
+    recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
+    if (recorder.cancel) recorder.cancel();
+    else if (recorder.state !== 'inactive') recorder.stop();
+    recorder = null;
+  }
   releaseMicrophone();
   resetRecordButtons();
 }
 function stopRecording() { if (recorder?.state === 'recording') { recorder.stop(); clearInterval(recordTimer); } }
 async function beginRecording(target) {
   if (recorder?.state === 'recording') { stopRecording(); return; }
-  if (recordingPending) return;
-  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { editorError('Recording needs a supported browser on HTTPS or localhost. Try current Safari or Chrome.'); return; }
+  if (recordingPending || photoPending) return;
+  const native = window.localEdition && window.Capacitor?.Plugins?.SoundRecorder;
+  if (!native && (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)) { editorError('Recording needs a supported browser on HTTPS or localhost. Try current Safari or Chrome.'); return; }
   const session = editorSession; recordingPending = true; recorderTarget = target; $('#save').disabled = true; editorError(); stopSound();
   const maxSecs = target === 'label' ? 5 : 15;
   const activeBtn = target === 'main' ? $('#record') : target === 'extra' ? $('#record-extra') : $('#record-label-clip');
-  activeBtn.disabled = true; $('#takes').disabled=$('#import-clip').disabled=true;
+  for (const button of [$('#record'),$('#record-extra'),$('#record-label-clip'),$('#takes'),$('#import-clip')]) button.disabled=true;
+  (target==='main' ? $('#record-label') : activeBtn).textContent = 'Opening mic…';
   try {
-    const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
-    if (session !== editorSession || document.hidden) { if (session===editorSession) { cleanupRecording(); $('#save').disabled=false; } captured.getTracks().forEach(t => t.stop()); return; }
-    stream = captured;
-    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
-    const active = new MediaRecorder(stream, type ? { mimeType: type } : undefined); recorder = active;
+    let active;
+    if (native) {
+      active = nativeRecorder(native,maxSecs);
+    } else {
+      const captured = await navigator.mediaDevices.getUserMedia({audio:true});
+      if (session !== editorSession || document.hidden) {
+        captured.getTracks().forEach(t=>t.stop());
+        if (session===editorSession) { cleanupRecording(); $('#save').disabled=false; }
+        return;
+      }
+      stream = captured;
+      const type = ['audio/mp4','audio/webm;codecs=opus','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
+      active = new MediaRecorder(stream,type ? {mimeType:type} : undefined);
+    }
+    recorder = active;
     const chunks = []; active.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     active.onerror = () => { if (session === editorSession) { cleanupRecording(); $('#save').disabled = false; editorError('Recording failed. Please try again.'); } };
     active.onstop = async () => {
@@ -2044,7 +2217,10 @@ async function beginRecording(target) {
       } catch { if (session === editorSession) editorError('Could not read this recording. Please record again.'); }
       finally { if (session === editorSession) { recordingPending = false; $('#save').disabled = false; resetRecordButtons(); } }
     };
-    active.start(); recordStarted = performance.now(); activeBtn.disabled = false;
+    await active.start();
+    if (session !== editorSession) return;
+    if (document.hidden) { cleanupRecording(); $('#save').disabled=false; return; }
+    recordStarted = performance.now(); activeBtn.disabled = false;
     if (target === 'main') { activeBtn.classList.add('recording'); $('#record-label').textContent = 'Stop recording'; $('#preview').hidden = true; $('#record-help').textContent = 'Listening… tap stop when you’re done.'; }
     else { activeBtn.classList.add('recording-active'); activeBtn.textContent = 'Stop'; }
     const tick = () => {
@@ -2054,9 +2230,12 @@ async function beginRecording(target) {
     };
     tick(); recordTimer = setInterval(tick, 200);
   } catch (error) {
-    releaseMicrophone(); if (session !== editorSession) return;
-    recordingPending = false; recorderTarget = null; $('#save').disabled = false; resetRecordButtons();
-    editorError(error.name === 'NotAllowedError' ? 'Microphone access was not allowed. Enable it in your browser’s site settings, then try again.' : error.name === 'NotFoundError' ? 'No microphone found. Connect one and try again.' : 'Could not start recording. Check your microphone and try again.');
+    if (session !== editorSession) return;
+    cleanupRecording(); $('#save').disabled = false;
+    if (native && error.message==='Microphone denied') editorError('Allow Tiny Sounds in Settings → Privacy & Security → Microphone, then try again.');
+    else if (error.name==='NotAllowedError') editorError('Allow microphone access in your browser’s site settings, then try again.');
+    else if (error.name==='NotFoundError') editorError('No microphone found. Connect one and try again.');
+    else editorError('Could not start recording. Check your microphone and try again.');
   }
 }
 $('#record').onclick = () => beginRecording('main');
@@ -2069,7 +2248,7 @@ $('#preview').onclick = () => {
 $('#editor-form').onsubmit = async event => {
   event.preventDefault(); if (saving || photoPending || recordingPending || busyBoard) return; editorError();
   const name = $('#name').value.trim(); if (!name) { editorError('Give this button a name.'); $('#name').focus(); return; }
-  if (!draft.audio) { editorError('Record a sound first.'); return; }
+  if (!draft.audio) { editorError('Record or import a sound first.'); return; }
   const original = board.find(item => item.id === draft.id), library = original && TinyLibrary.isLibrary(original);
   const personalized = library && (name !== original.name || draft.photo !== original.photo || draft.audio !== original.audio);
   const customNew = !original || personalized;
@@ -2084,6 +2263,13 @@ $('#editor-form').onsubmit = async event => {
     item.emoji = original.emoji;
   }
   const next = personalized ? board.flatMap(old => old.id === original.id ? [{ ...old, active: false }, item] : [old]) : original ? board.map(old => old.id === item.id ? item : old) : [...board, item];
+  if (active && $('#editor-replace').required) {
+    const index = next.findIndex(i=>i.id===$('#editor-replace').value && i.active!==false);
+    if (index<0) { editorError('Choose a tile to move back to Sounds.'); return; }
+    const old = next[index];
+    next[next.indexOf(item)] = {...old,active:false};
+    next[index] = item;
+  }
   if (next.filter(i => i.active !== false).length > playLimit()) { editorError('The play screen is full. Save this one with Show on the play screen unchecked, then swap it in.'); return; }
   saving = true; $('#save').disabled = true;
   try {
@@ -2131,7 +2317,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('blur', cancelHold);
 document.addEventListener('contextmenu', e => { if ($('#parents').hidden && !$('#gate').open) e.preventDefault(); });
-document.addEventListener('touchmove', e => { if ($('#parents').hidden && !$('#gate').open) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if ($('#parents').hidden && !$('#gate').open && !e.target.closest('#story-queue')) e.preventDefault(); }, { passive: false });
 
 // Read user media without decoding every sound into memory. Never discard a damaged recording.
 async function checkMedia(items) {
@@ -2169,8 +2355,7 @@ async function checkMedia(items) {
     db = await openDatabase(); storageOK = true; const saved = await readBoard();
     const [keepAwake, vibrate] = await Promise.all([awake.id,haptic.id].map(key=>storedValue(key)));
     await loadInsights();
-    gateSetting.checked=!!window.localEdition || Boolean(await storedValue('gate'));
-    gateSetting.disabled=!!window.localEdition;
+    gateSetting.checked=(await storedValue('gate')) ?? Boolean(window.localEdition);
     awake.checked = Boolean(keepAwake); haptic.checked = Boolean(vibrate);
     if (saved === undefined) { board = defaultBoard(); await writeBoard(board, { system: true }); } else {
       board = upgradeDemoSounds(saved);

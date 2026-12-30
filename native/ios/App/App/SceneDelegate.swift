@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import Capacitor
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -27,6 +28,7 @@ final class TinySoundsController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(ParentGatePlugin())
+        bridge?.registerPluginInstance(SoundRecorderPlugin())
     }
 }
 
@@ -198,8 +200,8 @@ private final class GrownUpViewController: UIViewController {
     }
 
     private func newQuestion() {
-        let a = Int.random(in: 12...49)
-        let b = Int.random(in: 12...49)
+        let a = Int.random(in: 2...6)
+        let b = Int.random(in: 1...3)
         answer = a + b
         question.text = "What is \(a) plus \(b)?"
         field.accessibilityLabel = "Your answer. What is \(a) plus \(b)?"
@@ -208,7 +210,7 @@ private final class GrownUpViewController: UIViewController {
 
     @objc private func checkAnswer() {
         let digits = (field.text ?? "").compactMap { $0.isNumber ? $0.wholeNumberValue : nil }
-        guard digits.count == 2, field.text?.count == 2, digits[0] < 10, digits[1] < 10, digits[0] * 10 + digits[1] == answer else {
+        guard field.text?.count == 1, digits.first == answer else {
             newQuestion()
             errorLabel.isHidden = false
             view.layoutIfNeeded()
@@ -231,6 +233,99 @@ private final class GrownUpViewController: UIViewController {
         guard let completion = onFinish else { return }
         onFinish = nil
         view.endEditing(true)
-        dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { completion(approved) }
+        completion(approved)
+        dismiss(animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+// WKWebView microphone support varies by origin. Keep raw takes private and bounded.
+@objc(SoundRecorderPlugin)
+public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SoundRecorderPlugin"
+    public let jsName = "SoundRecorder"
+    public let pluginMethods = ["start", "stop", "cancel"].compactMap {
+        CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
+    }
+    private let session = AVAudioSession.sharedInstance()
+    private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var recorder: AVAudioRecorder?
+    private var file: URL?
+    private var current: String?
+
+    @objc func start(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let id = call.getString("id"), self.current == nil else {
+                call.reject("Microphone busy")
+                return
+            }
+            self.current = id
+            self.session.requestRecordPermission { allowed in
+                DispatchQueue.main.async {
+                    guard self.current == id else { call.reject("Cancelled"); return }
+                    guard allowed, UIApplication.shared.applicationState != .background else {
+                        self.clear()
+                        call.reject(allowed ? "Interrupted" : "Microphone denied")
+                        return
+                    }
+                    do {
+                        self.previous = (self.session.category, self.session.mode, self.session.categoryOptions)
+                        try self.session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                        try self.session.setActive(true)
+                        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+                        self.file = url
+                        let settings: [String: Any] = [
+                            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 22050,
+                            AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+                        ]
+                        let mic = try AVAudioRecorder(url: url, settings: settings)
+                        self.recorder = mic
+                        guard mic.record(forDuration: call.getInt("seconds") == 5 ? 5 : 15) else {
+                            self.clear()
+                            call.reject("Could not record")
+                            return
+                        }
+                        call.resolve()
+                    } catch {
+                        self.clear()
+                        call.reject("Could not start microphone")
+                    }
+                }
+            }
+        }
+    }
+
+    @objc func stop(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.current == call.getString("id"), let url = self.file else {
+                call.reject("Recording unavailable")
+                return
+            }
+            self.recorder?.stop()
+            let audio = try? Data(contentsOf: url)
+            self.clear()
+            guard let audio = audio, audio.count > 44 else { call.reject("Empty recording"); return }
+            call.resolve(["audio": audio.base64EncodedString()])
+        }
+    }
+
+    @objc func cancel(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.current == call.getString("id") { self.clear() }
+            call.resolve()
+        }
+    }
+
+    private func clear() {
+        recorder?.stop()
+        recorder = nil
+        if let url = file { try? FileManager.default.removeItem(at: url) }
+        file = nil
+        current = nil
+        if let (category, mode, options) = previous {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(category, mode: mode, options: options)
+            previous = nil
+        }
     }
 }

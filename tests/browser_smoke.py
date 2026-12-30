@@ -2,13 +2,16 @@
 from functools import partial
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+import base64
+import io
 import re
+import wave
 import shutil
 import subprocess
 import tempfile
 import threading
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error, sync_playwright
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -25,7 +28,17 @@ def check(page, url, site):
     # the document while the next step is saving preferences.
     first = page.context.new_page()
     first.goto(url)
-    first.wait_for_function('navigator.serviceWorker.controller?.state === "activated"')
+    # Poll outside the page so an activation reload cannot strand the waiter.
+    for _ in range(150):
+        try:
+            if first.evaluate('navigator.serviceWorker.controller?.state === "activated"'):
+                break
+        except Error as error:
+            if 'Execution context was destroyed' not in str(error):
+                raise
+        first.wait_for_timeout(200)
+    else:
+        raise AssertionError('The previous service worker did not activate')
     first.close()
     page.goto(url)
     page.wait_for_function('initialized && !!navigator.serviceWorker.controller')
@@ -68,6 +81,7 @@ def native(page, url):
     assert page.is_hidden('#parents')
     question = page.inner_text('#gate-question')
     result = str(sum(map(int, re.findall(r'\d+', question))))
+    assert 3 <= int(result) <= 9
     assert page.locator('#gate-pad').count() == 0
     assert page.get_attribute('#answer', 'inputmode') == 'numeric'
     assert not page.evaluate("document.activeElement.id === 'answer'")
@@ -102,6 +116,60 @@ def native(page, url):
         await requestParentAccess();
     }''')
     assert page.is_visible('#parents') and page.is_hidden('#gate')
+    # Bridge fixture uses a real decodable WAV and checks all three editor paths.
+    page.evaluate("""() => {
+        const calls = [];
+        window.micCalls = calls;
+        window.Capacitor.Plugins.SoundRecorder = {
+          start: async ({seconds}) => calls.push(seconds),
+          stop: async () => ({audio:window.testAudio}),
+          cancel: async () => {}
+        };
+        board.forEach((item,index)=>item.active=index<12);
+        render();
+    }""")
+    audio = io.BytesIO()
+    with wave.open(audio, 'wb') as wav:
+        wav.setparams((1, 2, 22050, 0, 'NONE', ''))
+        wav.writeframes(bytes(22050))
+    page.evaluate("data=>window.testAudio=data", base64.b64encode(audio.getvalue()).decode())
+    page.click('#add')
+    page.fill('#name', 'Train')
+    for picker in ['clip-file', 'photo-file', 'camera-file']:
+        page.dispatch_event('#'+picker, 'cancel', {'bubbles': True})
+        assert page.is_visible('#editor') and page.input_value('#name') == 'Train'
+    page.click('#draw-icon summary')
+    page.tap('#sketch')
+    page.click('#use-sketch')
+    page.wait_for_selector('#clear-photo')
+    assert page.is_hidden('#icon-options')
+    page.click('#clear-photo')
+    page.fill('#emoji-input', '🚂')
+    for button in ['#record', '#record-extra', '#record-label-clip']:
+        page.click(button)
+        page.wait_for_selector(button+'.recording, '+button+'.recording-active')
+        page.click(button)
+        page.wait_for_selector('#save:enabled')
+    assert page.evaluate('micCalls') == [15, 15, 5]
+    assert page.evaluate('!!draft.audio && draftExtras.extraClips.length===1 && !!draftExtras.spokenLabel')
+    page.check('#editor-active')
+    page.select_option('#editor-replace', index=1)
+    page.click('#save')
+    page.wait_for_selector('#editor', state='hidden')
+    assert page.evaluate("activeItems().length===12 && activeItems()[0].name==='Train' && board.some(i=>i.name==='Puppy' && !i.active)")
+    page.click('#tab-settings')
+    page.uncheck('#pref-gate')
+    page.select_option('#pref-bedtime','5')
+    assert page.evaluate('bedtimeEndsAt===0')
+    page.click('#bedtime-play')
+    page.evaluate('bedtimeEndsAt=Date.now()-1')
+    page.get_by_text('Good night', exact=True).wait_for()
+    page.locator('.sound-tile').first.tap()
+    assert page.evaluate("targetOutputGain()===0 && activeSources.size===0 && findMode==='bedtime'")
+    page.reload()
+    page.wait_for_selector('.sound-tile')
+    assert page.evaluate("!gateSetting.checked && activeItems()[0].name==='Train'")
+    print('Picker cancellation, icon creation, recording bridge, swap, quiet ending and gate persistence passed')
     print('Packaged UI, parental challenge, native bridge mock, backups panel and credits passed')
 
 

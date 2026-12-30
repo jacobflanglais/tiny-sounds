@@ -43,9 +43,9 @@
 }
 #parents .library-tools select{max-width:115px;font-size:14px}
 :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.night :is(.sound-tile,.swap-option,.story-chip,.card-thumb,.find-score,#gear,.notice,.sync-conflict,.form-error,#media-warning,.update-banner){color:#19332a}
+.night :is(.swap-option,.story-chip,.card-thumb,.find-score,.notice,.sync-conflict,.form-error,#media-warning,.update-banner){color:#19332a}
 .night .has-photo .tile-name{color:white}
-.night .sound-tile,.night #flash{background:color-mix(in srgb,var(--tile-color) 35%,#15251f);color:#fff}
+.night .sound-tile,.night #flash{background:color-mix(in srgb,var(--tile-color) 29%,#15251f);color:#fff}
 .night .sound-tile img,.night #flash img{filter:brightness(.8)}
 .night :is(.find-bar,.find-launch,.story-launch,.record-area,.frame-controls,.photo-picker,.label-clip,.extra-clip-row){color:var(--ink);background:var(--soft)}
 .night .sync-conflict :is(.helper,p){color:#374639!important}
@@ -187,3 +187,83 @@ html.bedtime #gear{background:#1f323d;color:#b6c8cb}
   #parents #count{font-size:11px;padding-inline:5px}
   #parents #add{padding-inline:10px}
 }
+
+/* Give the parent control a lane separate from the playable tiles. */
+#play{padding-bottom:calc(76px + env(safe-area-inset-bottom));touch-action:pan-x}
+#gear{
+  width:56px;height:56px;bottom:calc(10px + env(safe-area-inset-bottom));right:calc(12px + env(safe-area-inset-right));
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);overflow:visible
+}
+#gear svg{width:28px;height:28px}
+#gear.holding{animation:none;transform:none}
+#gear.holding::before,#gear.holding::after{
+  position:absolute;right:calc(100% + 24px);pointer-events:none;width:148px;border-radius:12px
+}
+#gear.holding::before{content:"Keep holding…";padding:10px 0 16px;background:var(--ink);color:var(--paper);font-size:14px}
+#gear.holding::after{content:"";height:4px;bottom:10px;background:var(--paper);transform-origin:left;animation:parent-progress 3s linear forwards}
+@keyframes parent-progress{from{transform:scaleX(0)}to{transform:scaleX(.9)}}
+@media(orientation:landscape) and (max-height:550px){
+  #play{padding-bottom:max(8px,env(safe-area-inset-bottom));padding-right:calc(80px + env(safe-area-inset-right))}
+}
+#story-bar{max-width:100%;border-radius:20px}
+#story-queue{touch-action:pan-x;min-height:44px;overscroll-behavior-x:contain;white-space:nowrap}
+#story-queue>*{flex:none;max-width:none;white-space:nowrap}
+#story-bar button{min-height:44px}
+.sound-tile.memory-cue::after{
+  content:attr(data-step);display:grid;place-items:center;position:absolute;inset:0;margin:auto;
+  background:var(--ink);color:var(--paper);border-radius:50%;width:48px;height:48px;font-size:28px;font-weight:bold
+}
+#parents .source-pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%}
+#parents .source-pills button{width:100%;min-width:0;min-height:44px;white-space:normal;border-radius:16px;padding:6px 4px;font-size:13px;line-height:1.2}
+#parents .preset-grid{grid-auto-rows:1fr;align-items:stretch}
+#parents .preset-grid .preset-card{height:100%;justify-content:flex-start}
+#parents .drag-handle{touch-action:none;min-width:44px;min-height:44px}
+.edit-card.drop-target{outline:3px solid var(--focus);outline-offset:-3px}
+#notice{bottom:calc(env(safe-area-inset-bottom) + 12px);pointer-events:none}
+#parents .bedtime-launch{flex-wrap:wrap;gap:12px;border-radius:20px}
+.bedtime-launch>div{flex:1 1 260px;min-width:0}
+.bedtime-launch .setting-control{margin-top:12px}
+#pref-bedtime{width:100%}
+#try-label{margin-top:12px}
+/* Center inside the usable viewport, including landscape notches. */
+dialog[open]{
+  --safe-y:max(env(safe-area-inset-top),env(safe-area-inset-bottom));
+  --safe-x:max(env(safe-area-inset-left),env(safe-area-inset-right));
+  max-height:calc(100dvh - 2 * var(--safe-y) - 24px);
+  max-width:calc(100vw - 2 * var(--safe-x) - 24px);
+  padding:0 16px 20px;overflow:auto;scroll-padding-top:80px;
+}
+dialog[open]:not(:has(.dialog-heading)){padding-top:20px}
+dialog[open] .dialog-heading{
+  position:sticky;top:0;z-index:6;align-items:center;background:var(--surface);
+  margin:0 -16px 16px;padding:8px 12px 8px 16px;border-bottom:1px solid var(--line)
+}
+dialog[open] .dialog-heading .icon-button{margin:0;flex:0 0 44px}
+dialog[open] .dialog-heading h2{font-size:24px;line-height:1.2;margin:0}
+#editor h3{margin:24px 0 12px;font-size:18px}
+#editor .take-tools,#editor .sub-section-head,#editor .record-area{flex-wrap:wrap;gap:8px}
+#editor #import-start{width:96px;min-width:96px;padding:8px 10px;font-size:16px;color:var(--ink)}
+#editor .text-button,#editor .small-btn{min-height:44px}
+#editor #emoji-input{width:88px;flex-shrink:0;padding:8px;font-size:20px}
+#editor .emoji-row{flex-wrap:wrap}
+#editor-replace{display:block;width:100%;margin-top:8px}
+#credits{overflow-wrap:anywhere;white-space:normal;max-height:none}
+#credits p{font:400 14px/1.5 system-ui;color:var(--ink);padding:12px 0;border-bottom:1px solid var(--line)}
+#credits a{color:inherit;text-decoration:underline}
+#editor .emoji-choice,#editor .color-swatch{width:44px;height:44px}
+#editor .emoji-picker{max-height:110px;flex-basis:100%;background:var(--surface)}
+#editor .emoji-row{gap:8px}
+#editor .mini-label,#editor .helper{font-size:13px}
+#draw-icon summary{min-height:44px;padding:12px 0;font-weight:600;cursor:pointer}
+#sketch{display:block;width:min(100%,280px);height:auto;margin:12px auto;touch-action:none;border-radius:16px}
+#find-prompt{min-width:0;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:370px){#find-repeat{font-size:12px;padding:8px}#find-bar{gap:4px}}
+.night #gear:not(.holding){color:var(--ink)}
+.night #editor .emoji-choice[aria-checked=true]{color:#19332a}
+@media(orientation:portrait) and (max-width:480px){
+  #story-bar{flex-direction:column;gap:0}
+  #story-queue{width:100%;flex:0 0 44px;justify-content:safe center}
+}
+#editor .mini-label{color:var(--muted)}
+#photo-preview{color:#19332a}
+.night #editor input::placeholder{color:var(--muted);opacity:1}

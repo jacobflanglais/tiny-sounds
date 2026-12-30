@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 ORIGINAL = '738b9b96bb71d34d80cd8c1183cf7f8f6f2e789c64e46fb5fe6777a35ae12dfd'
 V273 = '6738098dac834c7e5e2f2d338088d20f60c59ae049b032689aefb051cecc47ad'
+V274 = '836f8f6b76cd3fce1c94802b086f8d27b6e450675023994a7205f4d3253a4a6d'
 
 
 def upgrade(folder, source):
@@ -19,13 +20,13 @@ def upgrade(folder, source):
     scene = project / 'App/SceneDelegate.swift'
     old = scene.read_bytes()
     new = (source / 'ios/App/App/SceneDelegate.swift').read_bytes()
-    if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273)):
+    if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273, V274)):
         raise SystemExit('SceneDelegate.swift has local edits. No files changed.')
     # The original auto-updater only manages web content. Reuse it unchanged.
     install = runpy.run_path(str(source / 'TinySounds.py'))['install']
     project = install(project)
     if old != new:
-        name = 'SceneDelegate.v27.3.swift' if sha256(old).hexdigest() == V273 else 'SceneDelegate.before-keyboard.swift'
+        name = {V274: 'SceneDelegate.v27.4.swift', V273: 'SceneDelegate.v27.3.swift'}.get(sha256(old).hexdigest(), 'SceneDelegate.before-keyboard.swift')
         backup = project / '.tiny-sounds' / name
         if not backup.exists():
             backup.write_bytes(old)
@@ -46,7 +47,7 @@ def main():
             project = upgrade(folder, Path(temp))
     else:
         project = upgrade(folder, Path(__file__).resolve().parent)
-    print('Keyboard update installed. Select Tiny Sounds Auto and press Command-R.')
+    print('Recording update installed. Select Tiny Sounds Auto and press Command-R.')
     subprocess.run(['open', str(project/'App.xcodeproj')], check=True)
 
 
