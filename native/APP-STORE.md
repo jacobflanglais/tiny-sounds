@@ -5,7 +5,7 @@ The Capacitor project packages the local edition. It has no account, sync, invit
 ## Build and sign
 
 1. On a Mac with Python 3.9+, Node 22+ and Xcode 26 or later, run `npm ci` and `npm run sync` in this directory. Run sync after web changes. Generated web assets are ignored. The checked-in artwork can be regenerated with `node artwork.mjs`. The synthetic Monkey effect can be regenerated with Node and FFmpeg using `node monkey.mjs`.
-2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.4 and increment the build number for each upload.
+2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 27.5 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
 ## Review notes and acceptance checks

@@ -130,3 +130,60 @@ html.bedtime #gear{background:#1f323d;color:#b6c8cb}
 #parents .saved-actions button,.dialog-heading .icon-button{min-width:44px;min-height:44px}
 @media (max-height:480px){#parents{scroll-padding-top:125px}}
 #credits {white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:.85rem} #privacy details {margin:1rem 0}
+
+/* Short phones: keep just one row pinned while browsing the board. */
+@media screen and (orientation:landscape) and (min-width:540px) and (max-height:480px) {
+  #parents {
+    padding-inline:max(16px, calc(env(safe-area-inset-left) + 8px)) max(16px, calc(env(safe-area-inset-right) + 8px));
+    padding-bottom:calc(14px + env(safe-area-inset-bottom));
+    scroll-padding-top:68px;
+  }
+  #parents .parent-header{height:calc(54px + env(safe-area-inset-top));border-bottom:0}
+  #parents .wordmark{font-size:20px}
+  #parents .settings-controls{display:flex;align-items:center;gap:12px;padding:5px 0 8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  #parents .settings-tabs{order:-1;flex:1;min-width:0;margin:0}
+  #parents .settings-controls .collection-heading>div{width:94px;text-align:center}
+  #parents .settings-tabs button{padding-inline:5px}
+  #parents .collection-heading{margin:0;gap:12px}
+  #parents #settings-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #parents #count{margin:0;padding:4px 8px}
+  #parents #add{min-height:44px;padding:0 14px;font-size:13px;gap:5px}
+  #parents :is(#panel-play,#panel-sounds):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+  #parents .profile-row,#parents .board-actions,#parents .source-pills,#parents .library-tools{margin:0;gap:7px}
+  #parents .profile-row{max-width:100%;justify-content:flex-start}
+  #parents #choose-player{max-width:clamp(110px,22vw,220px)}
+  #parents .board-actions{margin-left:auto}
+  #parents .board-actions button{min-height:44px}
+  #parents .edit-list,#parents .saved-list,#parents #library-preview-status{flex:0 0 100%;min-width:0}
+  #parents .edit-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #parents .edit-card{padding:7px;border-radius:16px}
+  #parents .card-edit{display:grid;grid-template-columns:60px minmax(0,1fr);align-items:center;column-gap:10px}
+  #parents .card-thumb{grid-row:span 2;height:60px}
+  #parents .card-thumb .tile-emoji{font-size:36px;line-height:1}
+  #parents .card-title{margin:0;align-self:end}
+  #parents .card-detail{margin:2px 0 0;align-self:start}
+  #parents .card-controls{margin:6px 0 0;padding:0}
+  #parents .card-controls button{height:44px}
+  #parents .source-pills button{padding:8px 10px;flex-grow:1}
+  #parents .source-pills{flex-grow:1}
+  #parents .library-tools{flex:1 1 300px;min-width:0}
+  #parents .library-tools input{flex:1;min-width:0}
+  #parents #library-preview-status{margin:0}
+  #parents .saved-list{grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px}
+  #parents .saved-preview{height:clamp(72px,21vh,100px)}
+  #parents .saved-preview .tile-emoji{font-size:42px}
+  #parents .saved-name{margin-top:8px}
+  #parents .saved-detail{margin-bottom:6px}
+  #parents .appearance-row{justify-content:flex-start;margin-bottom:10px}
+  #parents .settings-block{padding:14px 16px;margin-bottom:12px}
+  #parents .block-head{margin-bottom:10px}
+  #parents .settings-block .eyebrow{margin-bottom:4px}
+}
+@media screen and (orientation:landscape) and (min-width:540px) and (max-width:660px) and (max-height:480px) {
+  #parents .settings-tabs .nav-icon{display:none}
+  #parents .settings-tabs button{font-size:13px;gap:3px}
+  #parents .collection-heading,#parents .settings-controls{gap:6px}
+  #parents .settings-controls .collection-heading>div{width:82px}
+  #parents #count{font-size:11px;padding-inline:5px}
+  #parents #add{padding-inline:10px}
+}
