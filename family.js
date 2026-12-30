@@ -2,7 +2,7 @@
 // The owner signs in through sync.js. Guest links never grant access to the account.
 function setupFamily(api, owner) {
   const status=$('#family-status'), list=$('#family-links'), panel=$('#family');
-  const guestURL=token=>new URL('invite.html#'+token,location.href).href;
+  const guestURL=token=>new URL('invite.html#'+token,window.familyWebRoot || location.href).href;
   let working=false, generation=0;
   async function exchange(action,link=null,payload=null) {
     const user=owner();

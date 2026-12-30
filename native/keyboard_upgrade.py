@@ -23,9 +23,21 @@ def upgrade(folder, source):
     new = (source / 'ios/App/App/SceneDelegate.swift').read_bytes()
     if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273, V274, V28)):
         raise SystemExit('SceneDelegate.swift has local edits. No files changed.')
-    # The original auto-updater only manages web content. Reuse it unchanged.
+    manifest = project / 'App/PrivacyInfo.xcprivacy'
+    previous = manifest.read_bytes()
+    updated = (source / 'ios/App/App/PrivacyInfo.xcprivacy').read_bytes()
+    if manifest.is_symlink() or (previous != updated and sha256(previous).hexdigest() !=
+                                 '37f23fa7aabe84ee3c9a1f162c2c036612e5142aa6e3ce1dfc711161572d3131'):
+        raise SystemExit('PrivacyInfo.xcprivacy has local edits. No files changed.')
     install = runpy.run_path(str(source / 'TinySounds.py'))['install']
     project = install(project)
+    if previous != updated:
+        backup = project / '.tiny-sounds/PrivacyInfo.v29.xcprivacy'
+        if not backup.exists():
+            backup.write_bytes(previous)
+        with tempfile.NamedTemporaryFile(dir=manifest.parent, delete=False) as handle:
+            handle.write(updated)
+        Path(handle.name).replace(manifest)
     if old != new:
         name = {V28: 'SceneDelegate.v28.swift', V274: 'SceneDelegate.v27.4.swift', V273: 'SceneDelegate.v27.3.swift'}.get(sha256(old).hexdigest(), 'SceneDelegate.before-keyboard.swift')
         backup = project / '.tiny-sounds' / name
@@ -43,12 +55,12 @@ def main():
         text=True).strip())
     if sys.argv[0].endswith('.pyz'):
         with tempfile.TemporaryDirectory() as temp, ZipFile(sys.argv[0]) as archive:
-            for name in ['TinySounds.py', 'ios/App/App/SceneDelegate.swift']:
+            for name in ['TinySounds.py', 'ios/App/App/SceneDelegate.swift', 'ios/App/App/PrivacyInfo.xcprivacy']:
                 archive.extract(name, temp)
             project = upgrade(folder, Path(temp))
     else:
         project = upgrade(folder, Path(__file__).resolve().parent)
-    print('Recording update installed. Select Tiny Sounds Auto and press Command-R.')
+    print('Tiny Sounds update installed. Select Tiny Sounds Auto and press Command-R.')
     subprocess.run(['open', str(project/'App.xcodeproj')], check=True)
 
 

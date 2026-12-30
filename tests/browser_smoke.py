@@ -91,11 +91,11 @@ def native(page, url):
     page.tap('#gate-form .button')
     page.click('#tab-settings')
     page.click('#open-account')
-    assert page.is_hidden('#sync-login')
+    assert page.is_visible('#sync-login')
     page.click('#close-account')
     page.click('#open-privacy')
     page.locator('#credits', has_text='synthesized animal').wait_for(state='attached')
-    assert page.evaluate('!window.supabase && !document.querySelector("#check-update")')
+    assert page.evaluate('!!window.supabase && !document.querySelector("#check-update")')
     page.click('#close-privacy')
     page.click('#back')
     # Simulate the Capacitor promise separately from the legacy HTML fallback.
@@ -159,10 +159,17 @@ def native(page, url):
     assert page.evaluate("events.slice(-2).join() === 'effect,Puppy'")
     page.select_option('#pref-spoken-labels','off')
     page.click('#add')
-    page.fill('#name', 'Train')
+    assert page.is_hidden('#import-start')
+    page.click('#import-options summary')
+    assert page.is_visible('#import-start')
+    page.click('#import-options summary')
+    page.fill('#name', 'steam train')
+    page.fill('#emoji-input','goose')
+    assert page.input_value('#emoji-input') == 'GOO'
+    page.fill('#emoji-input','')
     for picker in ['clip-file', 'photo-file', 'camera-file']:
         page.dispatch_event('#'+picker, 'cancel', {'bubbles': True})
-        assert page.is_visible('#editor') and page.input_value('#name') == 'Train'
+        assert page.is_visible('#editor') and page.input_value('#name') == 'Steam Train'
     page.click('[aria-label="Music"].emoji-choice')
     assert page.is_visible('#photo-preview .tile-symbol')
     page.click('#draw-icon summary')
@@ -184,19 +191,30 @@ def native(page, url):
         page.wait_for_selector('#save:enabled')
         assert page.is_hidden('#record-meter')
     page.click('#preview')
+    page.wait_for_selector('#preview:not([data-playing])')
     page.click('#preview-label-clip')
+    page.wait_for_selector('#preview-label-clip:not([data-playing])')
     assert page.evaluate("events.slice(-2).join() === 'recording,recording'")
     assert page.evaluate('micCalls') == [15, 15, 5]
     assert page.evaluate('!!draft.audio && draftExtras.extraClips.length===1 && !!draftExtras.spokenLabel')
+    page.click('[aria-label="Adjust variation 1"]')
+    page.locator('.variation-tools input').first.fill('0.2')
+    page.locator('.variation-tools input').first.dispatch_event('change')
+    assert page.evaluate('async () => Math.abs((await decodeBlob(draftExtras.extraClips[0].audio)).duration - 0.4) < 0.002')
     page.check('#editor-active')
     page.select_option('#editor-replace', index=1)
     page.click('#save')
     page.wait_for_selector('#editor', state='hidden')
-    assert page.evaluate("activeItems().length===12 && activeItems()[0].name==='Train' && board.some(i=>i.name==='Puppy' && !i.active)")
+    assert page.evaluate("activeItems().length===12 && activeItems()[0].name==='Steam Train' && board.some(i=>i.name==='Puppy' && !i.active)")
+    page.click('#tab-sounds')
+    star = '[aria-label="Favorite Steam Train"]'
+    page.click(star)
+    page.wait_for_selector(star+'[aria-pressed=true]:enabled')
+    assert page.evaluate('prefs.favorites.includes(activeItems()[0].id)')
     page.click('#tab-settings')
     page.click('#export-board')
     page.get_by_text('Backup saved. Keep the file private.', exact=True).wait_for()
-    assert page.evaluate("savedBoard.items.find(i=>i.name==='Train').audio.dataUrl.startsWith('data:audio/wav')")
+    assert page.evaluate("savedBoard.items.find(i=>i.name==='Steam Train').audio.dataUrl.startsWith('data:audio/wav')")
     page.evaluate("window.Capacitor.Plugins.BoardMedia.saveBackup=async()=>({saved:false})")
     page.click('#export-board')
     page.get_by_text('Cancelled. No backup saved.', exact=True).wait_for()
@@ -210,7 +228,7 @@ def native(page, url):
     assert page.evaluate("targetOutputGain()===0 && activeSources.size===0 && findMode==='bedtime'")
     page.reload()
     page.wait_for_selector('.sound-tile')
-    assert page.evaluate("!gateSetting.checked && activeItems()[0].name==='Train'")
+    assert page.evaluate("!gateSetting.checked && activeItems()[0].name==='Steam Train'")
     page.evaluate('''async () => {
         enterParentMode();
         const previous = board;
@@ -221,6 +239,24 @@ def native(page, url):
             if (document.querySelector('#notice').textContent.includes('Could not play')) throw Error(tile.name);
         }
     }''')
+    page.click('#tab-sounds')
+    assert page.get_attribute(star,'aria-pressed') == 'true'
+    page.click(star)
+    page.wait_for_selector(star+'[aria-pressed=false]:enabled')
+    page.click('[aria-label="More actions for Steam Train"]')
+    page.click('#sound-delete')
+    page.click('#confirm-delete')
+    page.wait_for_selector('#delete-dialog',state='hidden')
+    page.reload()
+    page.wait_for_selector('.sound-tile')
+    assert page.evaluate("!board.some(i=>i.name==='Steam Train')")
+    assert page.evaluate('''async () => {
+        const [entry]=await syncAdapter.history();
+        await syncAdapter.restore(entry.key);
+        const train=board.find(i=>i.name==='Steam Train');
+        return train.audio instanceof Blob && extrasFor(train).spokenLabel instanceof Blob && !prefs.favorites.includes(train.id);
+    }''')
+    print('Save, star, unstar, variation trim, delete, persistence and restore passed')
     print('Device voice, label timing, recording playback, export, cancel and shuffle passed')
     print('Picker cancellation, icon creation, recording bridge, swap, quiet ending and gate persistence passed')
     print('Packaged UI, parental challenge, native bridge mock, backups panel and credits passed')

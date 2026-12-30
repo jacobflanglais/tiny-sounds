@@ -283,7 +283,7 @@ window.TinySoundsSync = (() => {
     if(!el('sync-email').reportValidity() || (mode!=='forgot'&&!el('sync-password').reportValidity()))return;
     authBusy=true;controls();error('');
     try{
-      const redirect=new URL('./',location.href).href;
+      const redirect=window.familyWebRoot || new URL('./',location.href).href;
       let result;
       if(mode==='signup')result=await api.auth.signUp({email,password,options:{emailRedirectTo:redirect}});
       else if(mode==='forgot')result=await api.auth.resetPasswordForEmail(email,{redirectTo:redirect});
@@ -296,7 +296,7 @@ window.TinySoundsSync = (() => {
   }
   async function start(localAdapter) {
     adapter=localAdapter;
-    el('open-account').onclick=()=>{ el('backup-history').selectedIndex=-1; el('account').showModal(); refreshBackup(); };
+    el('open-account').onclick=()=>{ el('backup-history').selectedIndex=-1; el('account').showModal(); return refreshBackup(); };
     el('close-account').onclick=()=>el('account').close();
     el('sync-restore').onclick=async()=>{
       if(running || !confirm('Restore this backup? Your current board will be saved first.'))return;
@@ -312,7 +312,7 @@ window.TinySoundsSync = (() => {
       const onAbort=()=>controller.abort();init.signal?.addEventListener('abort',onAbort,{once:true});
       return fetch(input,{...init,signal:controller.signal}).finally(()=>{clearTimeout(timer);init.signal?.removeEventListener('abort',onAbort);});
     };
-    api=window.supabase.createClient(TINY_SOUNDS_CLOUD.url,TINY_SOUNDS_CLOUD.key,{auth:{storageKey:'tiny-sounds-auth-v1',flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},global:{fetch:timeoutFetch}});
+    api=window.supabase.createClient(TINY_SOUNDS_CLOUD.url,TINY_SOUNDS_CLOUD.key,{auth:{storageKey:'tiny-sounds-auth-v1',flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:!window.localEdition},global:{fetch:timeoutFetch}});
     if(typeof setupFamily==='function')setupFamily(api,()=>session?.user.id);
     el('sync-login').onsubmit=e=>{e.preventDefault();authenticate('signin');};
     el('sync-sign-up').onclick=()=>authenticate('signup');el('sync-forgot').onclick=()=>authenticate('forgot');

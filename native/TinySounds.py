@@ -1,4 +1,4 @@
-"""Package the offline edition or connect an existing Xcode export to main.
+"""Package the offline-first iOS edition or connect an existing Xcode export to main.
 
 Uses only Python 3.9+ and Git, included with Xcode. Downloaded source is
 read as data. No remote shell commands, build tools or npm hooks run on Mac.
@@ -15,36 +15,30 @@ import sys
 import tempfile
 
 REPO = 'https://github.com/jacobflanglais/tiny-sounds.git'
-FILES = ('app.js', 'catalog.js', 'bonus-sounds.js', 'board-sync.js', 'profiles.js',
+FILES = ('vendor/supabase.js', 'sync-config.js', 'sync.js', 'family.js', 'app.js', 'catalog.js', 'bonus-sounds.js', 'board-sync.js', 'profiles.js',
          'learning.js', 'clip-tools.js', 'styles.css', 'design.css',
          'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
          'icons/apple-touch-icon.png')
 CSP = """<head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'none'">"""
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; connect-src 'self' data: blob: https://bxsqiyejccberzderjhk.supabase.co; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'none'">"""
 
 
 def package(read, dest):
     """Use the same offline transformation for npm sync and the Xcode scheme."""
     page = read('index.html').decode()
-    page = re.sub(r'  <script src="\./(?:vendor/supabase|sync-config|sync|family|updates)\.js" defer></script>\n', '', page)
-    page = re.sub(r'<dialog id="family".*?</dialog>', '<dialog id="family"></dialog>', page, flags=re.S)
-    page = re.sub(r'<form id="sync-login".*?(?=<div id="history-controls")',
-                  '<div id="sync-login" hidden></div><div id="sync-connected" hidden></div><div id="sync-recovery" hidden></div>', page, flags=re.S)
-    page = re.sub(r'<p class="web-only">.*?</p>| · <button id="check-update".*?</button>', '', page)
+    page = re.sub(r' · <button id="check-update".*?</button>', '', page)
     for old, new in [
+        ('  <script src="./updates.js" defer></script>', ''),
         ('<head>', CSP),
         ('  <link rel="manifest" href="./manifest.webmanifest">', ''),
         ('  <script src="./app.js"', '  <script src="./local.js" defer></script>\n  <script src="./app.js"'),
-        ('Account &amp; sync', 'Device backups'), ('Account & sync', 'Device backups'),
-        ('id="sync-badge">Account', 'id="sync-badge">Backups'),
-        ('Sign in to carry your buttons between devices.', 'Backups stay on this device. Use Modes to export a file.'),
         ('id="print-cards"', 'id="print-cards" hidden'),
-        ('Export, import & print', 'Export & import'),
-        (' — or print matching cut-out cards', ''), ('especially when syncing', 'for privacy')
+        ('id="sync-google"', 'id="sync-google" hidden'),
+        ('id="sync-forgot"', 'id="sync-forgot" hidden'),
     ]:
         page = page.replace(old, new)
     version = re.search(r'name="app-version" content="(v[\d.]+)"', page)
-    if not version or CSP not in page or './local.js' not in page or 'supabase' in page or 'id="check-update"' in page:
+    if not version or CSP not in page or './local.js' not in page or './sync.js' not in page or 'id="check-update"' in page:
         raise ValueError('Unrecognized app layout. Update the Xcode export.')
     files = {name: read(name) for name in FILES}
     files['local.js'] = read('native/local.js')

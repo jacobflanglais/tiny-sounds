@@ -25,6 +25,35 @@ const ClipTools = (() => {
     const volume = Math.round(20*Math.max(.2,Math.min(1.5,.13/rms)))/20;
     return {trimStart,trimEnd,volume};
   }
+  // A gradual gate reduces room tone during pauses without cutting consonants.
+  function softenPauses(buffer) {
+    const x=buffer.getChannelData(0), width=Math.max(1,Math.round(buffer.sampleRate*.02));
+    const levels=[];
+    for (let i=0;i<x.length;i+=width) {
+      let sum=0;
+      for (let j=i;j<Math.min(x.length,i+width);j++) sum+=x[j]*x[j];
+      levels.push(Math.sqrt(sum/Math.min(width,x.length-i)));
+    }
+    const sorted=levels.slice().sort((a,b)=>a-b);
+    const floor=sorted[Math.floor(sorted.length*.2)], peak=sorted.at(-1);
+    if (!peak || floor>=peak*.4) return buffer;
+    const threshold=Math.max(peak*.035,Math.min(peak*.25,floor*2.2));
+    let gain=1;
+    for (let i=0;i<x.length;i++) {
+      const k=Math.floor(i/width);
+      const rms=Math.max(levels[k],levels[k+1]||0,levels[k-1]||0);
+      const desired=.18+.82*Math.max(0,Math.min(1,(rms/threshold-.5)*2));
+      gain+=(desired-gain)/(buffer.sampleRate*(desired>gain ? .003 : .07));
+      x[i]*=gain;
+    }
+    return buffer;
+  }
+  function variation(buffer,{trimStart,trimEnd,volume}) {
+    const data=buffer.getChannelData(0);
+    const part=data.slice(Math.floor(data.length*trimStart),Math.ceil(data.length*trimEnd));
+    for(let i=0;i<part.length;i++) part[i]=Math.max(-.95,Math.min(.95,part[i]*volume));
+    return wav({sampleRate:buffer.sampleRate,getChannelData:()=>part});
+  }
   function wav(buffer) {
     const samples=buffer.getChannelData(0), size=samples.length*2;
     const bytes=new ArrayBuffer(44+size), view=new DataView(bytes);
@@ -54,6 +83,6 @@ const ClipTools = (() => {
     const buffer=await context.startRendering();
     return {audio:wav(buffer),buffer};
   }
-  return {analyze,wav,extract};
+  return {analyze,wav,extract,softenPauses,variation};
 })();
 if (typeof module!=='undefined') module.exports=ClipTools;

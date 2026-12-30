@@ -62,6 +62,31 @@ function openDatabase() {
     };
   });
 }
+// WKWebView can lose file-backed Blob references on subsequent IndexedDB
+// writes. Keep byte copies of custom media and rebuild the bundled library.
+const storageBytes = new WeakMap();
+async function encodeLocal(value) {
+  if (!window.localEdition || !value || typeof value!=='object') return value;
+  if (value instanceof Blob) {
+    if (!storageBytes.has(value)) storageBytes.set(value,await value.arrayBuffer());
+    return {tinyMedia:storageBytes.get(value),type:value.type};
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(encodeLocal));
+  const entries=Object.entries(value).filter(([key])=>key!=='audio' || !TinyLibrary.isLibrary(value));
+  return Object.fromEntries(await Promise.all(entries.map(async ([k,v])=>[k,await encodeLocal(v)])));
+}
+function decodeLocal(value) {
+  if (!window.localEdition || !value || typeof value!=='object' || value instanceof Blob) return value;
+  if (value.tinyMedia instanceof ArrayBuffer) {
+    const file=new Blob([value.tinyMedia],{type:value.type});
+    storageBytes.set(file,value.tinyMedia);
+    return file;
+  }
+  if (Array.isArray(value)) return value.map(decodeLocal);
+  const decoded=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,decodeLocal(v)]));
+  if (TinyLibrary.isLibrary(decoded)) decoded.audio=TinyLibrary.audio(decoded.catalogKey);
+  return decoded;
+}
 function readBoard() {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('state', 'readonly');
@@ -72,9 +97,9 @@ function readBoard() {
       boardRevision = revision.result || 0;
       syncMeta = meta.result || syncMeta;
       prefs = { ...DEFAULT_PREFS, ...(savedPrefs.result || {}) };
-      itemExtras = (savedExtras.result && typeof savedExtras.result === 'object') ? savedExtras.result : {};
+      itemExtras = (savedExtras.result && typeof savedExtras.result === 'object') ? decodeLocal(savedExtras.result) : {};
       customPresets = Array.isArray(savedPresets.result) ? savedPresets.result : [];
-      resolve(request.result);
+      resolve(decodeLocal(request.result));
     };
     tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
@@ -99,9 +124,14 @@ function checkpoint(store, snapshot) {
     store.put(index.slice(0,5), 'backup-index');
   };
 }
-function writeBoard(next, options = {}) {
+async function writeBoard(next, options = {}) {
   TinyLibrary.assertLimits(next);
   const expected = options.expectedRevision ?? boardRevision;
+  const data = options.profile || profile();
+  const [items,extras,backup] = await Promise.all([
+    encodeLocal(next), encodeLocal(data.itemExtras),
+    options.backup ? encodeLocal({items:board,...profile()}) : null
+  ]);
   return new Promise((resolve, reject) => {
     if (!db || !storageOK) return reject(new Error('Device storage is unavailable. Enable site storage, then reopen the app.'));
     const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state');
@@ -111,12 +141,11 @@ function writeBoard(next, options = {}) {
       if ((revision.result || 0) !== expected) { conflict = true; tx.abort(); return; }
       const latest = meta.result || syncMeta;
       nextMeta = options.meta || (options.system ? latest : { ...latest, dirty: true });
-      store.put(next, 'board'); store.put(expected + 1, 'revision'); store.put(nextMeta, 'sync-meta');
-      const data = options.profile || profile();
+      store.put(items, 'board'); store.put(expected + 1, 'revision'); store.put(nextMeta, 'sync-meta');
       store.put(data.prefs, 'prefs');
-      store.put(data.itemExtras, 'item-extras');
+      store.put(extras, 'item-extras');
       store.put(data.customPresets, 'custom-presets');
-      if (options.backup) checkpoint(store, {items:board, ...profile()});
+      if (backup) checkpoint(store,backup);
     };
     tx.oncomplete = () => { boardRevision = expected + 1; syncMeta = nextMeta; resolve(); if (!options.system && !options.meta) setTimeout(() => window.TinySoundsSync?.localChanged(), 0); };
     tx.onerror = () => reject(tx.error);
@@ -204,6 +233,7 @@ const syncAdapter = {
     return key && TinyLibrary.bonusByKey.has(key) && (!item.audio?.size || savedBonusKey(item) === key) ? TinyLibrary.bonusAudio(key) : null;
   },
   async backup(snapshot) {
+    snapshot=await encodeLocal(snapshot);
     const tx = db.transaction('state','readwrite');
     checkpoint(tx.objectStore('state'), snapshot);
     await new Promise((resolve,reject) => {
@@ -255,7 +285,7 @@ const syncAdapter = {
     const revision = boardRevision;
     const available = await this.history();
     if (!available.some(entry => entry.key === key)) throw new Error('That backup is no longer available.');
-    const backup = await storedValue(key);
+    const backup = decodeLocal(await storedValue(key));
     const previous = TinyLibrary.normalize(Array.isArray(backup) ? backup : backup.items);
     await this.replace(previous, null, revision, true, Array.isArray(backup) ? null : backup);
   }
@@ -681,7 +711,7 @@ function showInsights() {
   const names={find:'Find the sound',animals:'Name the animal',memory:'Copy the pattern',family:'Family voices',band:'Musical playground',words:'First words',story:'Story builder',bedtime:'Bedtime'};
   for (const [key,stat] of Object.entries(insights).sort((a,b)=>b[1].starts-a[1].starts)) {
     const row=document.createElement('p');
-    row.textContent=names[key]+' · '+stat.starts+' starts';
+    row.textContent=names[key]+' · '+stat.starts+(stat.starts===1?' start':' starts');
     if(stat.results.length) row.textContent+=' · '+stat.results.filter(Boolean).length+'/'+stat.results.length+' first try';
     host.append(row);
   }
@@ -1247,12 +1277,17 @@ function favoriteButton(key, name) {
   const marked = prefs.favorites.includes(key);
   const button = iconButton(marked ? '★' : '☆', 'Favorite ' + name);
   button.classList.add('favorite');
+  button.title=marked ? 'Remove from favorites' : 'Add to favorites';
   button.setAttribute('aria-pressed', String(marked));
   button.onclick = async () => {
     const old = prefs.favorites;
+    button.textContent=marked ? '☆' : '★';
+    button.setAttribute('aria-pressed',String(!marked));
     prefs.favorites = marked ? old.filter(id=>id!==key) : [...old,key];
     button.disabled = true;
-    if (!await persistProfile()) prefs.favorites = old;
+    const ok=await persistProfile();
+    if (!ok) prefs.favorites = old;
+    else notify(marked ? name+' removed from favorites.' : name+' added to favorites.');
     renderSavedCollections();
     const next = [...document.querySelectorAll('.favorite')].find(b=>b.getAttribute('aria-label')===button.getAttribute('aria-label'));
     (next || $('#favorites')).focus({preventScroll:true});
@@ -1849,7 +1884,8 @@ const symbols = new Map([
 ]);
 function paintSymbol(el,value) {
   const def = symbols.get(value);
-  if (!def) { el.textContent=value; return; }
+  el.classList.toggle('initials',!def && /^\p{L}{2,}$/u.test(value));
+  if (!def) { el.textContent=el.classList.contains('initials') ? tileText(value) : value; return; }
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('class','tile-symbol');
   svg.setAttribute('aria-hidden','true');
@@ -1889,9 +1925,22 @@ function renderPickers() {
   }
   $('#emoji-input').value = curEmoji==='☺' || symbols.has(curEmoji) ? '' : curEmoji;
 }
+function tileText(value) {
+  const text=value.trim();
+  const first=typeof Intl.Segmenter==='function'
+    ? new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text)[Symbol.iterator]().next().value?.segment
+    : Array.from(text)[0];
+  if (first && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(first)) return first.length<=16 ? first : '';
+  return Array.from(text.toLocaleUpperCase()).filter(c=>/\p{L}/u.test(c)).slice(0,3).join('');
+}
+function capitalizeName(value) {
+  return value.replace(/(^|\s)(\p{Ll})/gu,(_,space,c)=>space+c.toLocaleUpperCase()).slice(0,32);
+}
+$('#name').addEventListener('blur',e=>{ if (e.target.value!==draft?.name) e.target.value=capitalizeName(e.target.value); });
 $('#emoji-input').oninput = (e) => {
-  const val = e.target.value.trim();
-  if (!draft) return;
+  if (!draft || e.isComposing) return;
+  const val=tileText(e.target.value);
+  e.target.value=val;
   draft.emoji = val || '☺'; draftExtras.emojiOverride = draft.emoji;
   for (const b of $('#emoji-picker').children) b.setAttribute('aria-checked',String(b.dataset.symbol===val));
   updatePhotoPreview();
@@ -2101,7 +2150,10 @@ $('#clip-file').onchange = async e => {
   $('#import-clip').textContent='Reading audio…';
   try {
     const {audio,buffer}=await ClipTools.extract(file,Number($('#import-start').value));
-    if (session===editorSession) addTake(audio,buffer);
+    if (session===editorSession) {
+      addTake(audio,buffer);
+      $('#import-status').textContent=(file.type.startsWith('video/') ? 'Audio extracted from video. ' : 'Audio imported. ')+buffer.duration.toFixed(1)+' seconds ready to preview.';
+    }
   } catch(err) { if (session===editorSession) editorError(err.message); }
   finally {
     if (session===editorSession) { recordingPending=false; resetRecordButtons(); $('#save').disabled=photoPending; }
@@ -2125,6 +2177,48 @@ $('#clip-volume').oninput = () => {
   $('#clip-volume-val').textContent = `${Math.round(v * 100)}%`;
 };
 
+// Render edits to a standalone WAV for compatibility with existing backups and accounts.
+const variationEdits=new WeakMap();
+async function adjustVariation(clip,host) {
+  const session=editorSession;
+  if (host.children.length) { host.hidden=!host.hidden; return; }
+  const edit=variationEdits.get(clip) || {original:clip.audio,trimStart:0,trimEnd:1,volume:1};
+  variationEdits.set(clip,edit);
+  try {
+    edit.buffer ||= await decodeBlob(edit.original);
+    if (session!==editorSession || !host.isConnected) return;
+  } catch { if (session===editorSession) editorError('Could not open this variation.'); return; }
+  const fields={};
+  function display() {
+    for (const [key,{input,label,title}] of Object.entries(fields)) {
+      input.value=edit[key];
+      label.textContent=title+' '+(key==='volume' ? Math.round(edit.volume*100)+'%' : (edit[key]*edit.buffer.duration).toFixed(1)+'s');
+    }
+  }
+  function apply() {
+    stopSound();
+    clip.audio=edit.trimStart===0 && edit.trimEnd===1 && edit.volume===1 ? edit.original : ClipTools.variation(edit.buffer,edit);
+    display();
+  }
+  for (const [key,title,min,max,step] of [['trimStart','Trim start',0,.9,.01],['trimEnd','Trim end',.1,1,.01],['volume','Volume',.2,1.5,.05]]) {
+    const row=document.createElement('label'),label=document.createElement('span'),input=document.createElement('input');
+    Object.assign(input,{type:'range',min,max,step});
+    fields[key]={input,label,title};
+    input.oninput=()=>{
+      const v=Number(input.value);
+      edit[key]=key==='trimStart' ? Math.min(v,edit.trimEnd-.08) : key==='trimEnd' ? Math.max(v,edit.trimStart+.08) : v;
+      display();
+    };
+    input.onchange=apply;
+    row.append(label,input);host.append(row);
+  }
+  const auto=iconButton('Trim silence & balance','Trim silence and balance variation');
+  const reset=iconButton('Reset','Reset variation');
+  auto.className=reset.className='text-button';
+  auto.onclick=()=>{ Object.assign(edit,ClipTools.analyze(edit.buffer));apply(); };
+  reset.onclick=()=>{ Object.assign(edit,{trimStart:0,trimEnd:1,volume:1});apply(); };
+  host.append(auto,reset); display(); host.hidden=false;
+}
 function renderExtraClipsUI() {
   $('#extra-clips-section').hidden = !draft?.audio;
   const list = $('#extra-clips-list'); list.replaceChildren();
@@ -2137,7 +2231,10 @@ function renderExtraClipsUI() {
     pbtn.onclick = () => previewTake(pbtn,clip.audio);
     const rbtn = document.createElement('button'); rbtn.type = 'button'; rbtn.className = 'text-button'; rbtn.textContent = 'Remove';
     rbtn.onclick = () => { draftExtras.extraClips = draftExtras.extraClips.filter(c => c.id !== clip.id); renderExtraClipsUI(); };
-    acts.append(pbtn, rbtn); row.append(label, acts); list.append(row);
+    const adjust=iconButton('Adjust','Adjust variation '+(idx+1)),host=document.createElement('div');
+    host.hidden=true; host.className='variation-tools'; adjust.className='text-button';
+    adjust.onclick=async()=>{ adjust.disabled=true; await adjustVariation(clip,host); adjust.disabled=false; adjust.textContent=host.hidden?'Adjust':'Done'; };
+    acts.append(pbtn,adjust,rbtn); row.append(label,acts);list.append(row,host);
   });
   $('#record-extra').disabled = clips.length >= MAX_EXTRA_CLIPS;
   $('#record-extra').textContent = clips.length >= MAX_EXTRA_CLIPS ? 'Max 2 added' : 'Record variation';
@@ -2190,6 +2287,9 @@ function openEditor(item) {
   clearSketch();
   editorError(); updatePhotoPreview(); renderPickers(); renderExtraClipsUI(); renderLabelClipUI();
   takes=[]; takeIndex=-1; takeNumber=0; currentWaveformBuffer=null;
+  $('#import-options').open=false;
+  $('#import-status').textContent='Choose a file under 25 MB.';
+  $('#voice-focus').checked=false;
   $('#import-start').value=0; $('#take-picker').hidden=true; $('#audio-tools').hidden=true;
   if (draft.audio) {
     takes.push({name:'Original',original:true,audio:draft.audio,demo:draft.demo,settings:takeSettings()});
@@ -2265,13 +2365,17 @@ function nativeRecorder(plugin, seconds) {
     }
   };
 }
-function releaseMicrophone() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
+let micSource;
+function releaseMicrophone() {
+  micSource?.disconnect(); micSource=null;
+  if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
 function resetRecordButtons() {
+  $('#voice-focus').disabled=false;
   $('#record-meter').hidden=true;
   $('#record-time').textContent='Up to 15 seconds';
   for (const control of document.querySelectorAll('#preview,#preview-label-clip,#extra-clips-list button')) control.disabled=false;
   $('#import-clip').disabled=$('#takes').disabled=false;
-  $('#import-clip').textContent='Import audio or video';
+  $('#import-clip').textContent='Choose file';
   $('#preview').hidden = !draft?.audio;
   $('#record').disabled = false; $('#record').classList.remove('recording'); $('#record-label').textContent = 'Record sound';
   if ($('#record-help').textContent.startsWith('Listening')) $('#record-help').textContent='Record here or import a file below.';
@@ -2300,6 +2404,8 @@ async function beginRecording(target) {
   if (!native && (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)) { editorError('Recording needs a supported browser on HTTPS or localhost. Try current Safari or Chrome.'); return; }
   const session = editorSession; recordingPending = true; recorderTarget = target; $('#save').disabled = true; editorError(); stopSound();
   const maxSecs = target === 'label' ? 5 : 15;
+  const focus=$('#voice-focus').checked;
+  $('#voice-focus').disabled=true;
   const activeBtn = target === 'main' ? $('#record') : target === 'extra' ? $('#record-extra') : $('#record-label-clip');
   for (const button of [$('#record'),$('#record-extra'),$('#record-label-clip'),$('#takes'),$('#import-clip')]) button.disabled=true;
   (target==='main' ? $('#record-label') : activeBtn).textContent = 'Opening mic…';
@@ -2308,7 +2414,7 @@ async function beginRecording(target) {
     if (native) {
       active = nativeRecorder(native,maxSecs);
     } else {
-      const captured = await navigator.mediaDevices.getUserMedia({audio:true});
+      const captured = await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:focus,echoCancellation:focus,autoGainControl:focus}});
       if (session !== editorSession || document.hidden) {
         captured.getTracks().forEach(t=>t.stop());
         if (session===editorSession) { cleanupRecording(); $('#save').disabled=false; }
@@ -2326,11 +2432,12 @@ async function beginRecording(target) {
       const doneTarget = recorderTarget; recorderTarget = null;
       if (session !== editorSession) return;
       try {
-        const blob = new Blob(chunks, { type: active.mimeType || chunks[0]?.type });
+        let blob = new Blob(chunks, { type: active.mimeType || chunks[0]?.type });
         if (!blob.size) throw new Error('No sound was captured. Please record again.');
         const buf = await decodeBlob(blob);
         if (!buf.getChannelData(0).some(v=>Math.abs(v)>.0001)) throw new Error('silent');
         if (session !== editorSession) return;
+        if (focus) blob=ClipTools.wav(ClipTools.softenPauses(buf));
         if (doneTarget === 'main') {
           addTake(blob,buf);
         } else if (doneTarget === 'extra') {
@@ -2353,21 +2460,44 @@ async function beginRecording(target) {
     recordStarted = performance.now(); activeBtn.disabled = false;
     if (target === 'main') { activeBtn.classList.add('recording'); $('#record-label').textContent = 'Stop recording'; $('#preview').hidden = true; $('#record-help').textContent = 'Listening… tap stop when you’re done.'; }
     else { activeBtn.classList.add('recording-active'); activeBtn.textContent = 'Stop'; }
-    const meter=$('#record-meter'), level=meter.querySelector('meter');
+    const meter=$('#record-meter'), wave=$('#mic-wave');
+    const bars=Array.from({length:30},()=>document.createElement('i'));
+    wave.replaceChildren(...bars);
+    let analyser,samples,reading=false;
+    if (stream) {
+      const ctx=audioEngine();
+      ctx.resume().catch(()=>{});
+      analyser=ctx.createAnalyser();
+      analyser.fftSize=1024;
+      micSource=ctx.createMediaStreamSource(stream);
+      micSource.connect(analyser);
+      samples=new Float32Array(analyser.fftSize);
+    }
+    function pushLevel(db) {
+      if (recorder!==active) return;
+      const strength=Math.min(1,Math.max(0,(db+65)/55));
+      const bar=bars.shift();bars.push(bar);
+      bar.style.height=(4+Math.round(strength*32))+'px';
+      wave.append(bar);
+    }
     for (const control of document.querySelectorAll('#preview,#preview-label-clip,#extra-clips-list button')) control.disabled=true;
     activeBtn.after(meter);
     meter.hidden=false;
-    level.value=0; level.hidden=!native?.level;
+    wave.hidden=!native?.level && !analyser;
     $('#meter-message').textContent=target==='label' ? 'Recording name' : target==='extra' ? 'Recording variation' : 'Recording sound';
     $('#record-time').textContent='';
     const tick = () => {
       const elapsed = (performance.now() - recordStarted) / 1000;
-      if (native?.level) native.level().then(({db})=>{
-        if (recorder===active) level.value=Math.max(0,Math.min(1,(db+60)/60));
-      }).catch(()=>{level.hidden=true;});
+      if (native?.level && !reading) {
+        reading=true;
+        native.level().then(({db})=>pushLevel(db)).catch(()=>{wave.hidden=true;}).finally(()=>{reading=false;});
+      } else if (analyser) {
+        analyser.getFloatTimeDomainData(samples);
+        pushLevel(10*Math.log10(samples.reduce((sum,v)=>sum+v*v,0)/samples.length || 1e-10));
+      }
       if (elapsed >= maxSecs) stopRecording();
     };
-    tick(); recordTimer = setInterval(tick, 200);
+    tick(); recordTimer = setInterval(tick, 65);
   } catch (error) {
     if (session !== editorSession) return;
     cleanupRecording(); $('#save').disabled = false;
@@ -2383,8 +2513,10 @@ $('#record-label-clip').onclick = () => beginRecording('label');
 $('#preview').onclick = e => previewTake(e.currentTarget,draft?.audio,true);
 
 $('#editor-form').onsubmit = async event => {
-  event.preventDefault(); if (saving || photoPending || recordingPending || busyBoard) return; editorError();
-  const name = $('#name').value.trim(); if (!name) { editorError('Give this button a name.'); $('#name').focus(); return; }
+  event.preventDefault(); if (saving || photoPending || recordingPending || busyBoard) { editorError('Finish recording or wait for the current change to save.'); return; }
+  editorError();
+  const typed=$('#name').value.trim();
+  const name = typed===draft.name ? typed : capitalizeName(typed); if (!name) { editorError('Give this button a name.'); $('#name').focus(); return; }
   if (!draft.audio) { editorError('Record or import a sound first.'); return; }
   const original = board.find(item => item.id === draft.id), library = original && TinyLibrary.isLibrary(original);
   const personalized = library && (name !== original.name || draft.photo !== original.photo || draft.audio !== original.audio);
@@ -2418,7 +2550,7 @@ $('#editor-form').onsubmit = async event => {
     for (const key of [...buffers.keys()]) if (key.startsWith(item.id)) buffers.delete(key);
     if (!boardMedia()) await decodeSound(item).catch(() => {});
     render();
-    saving = false; closeEditor(); navigator.storage?.persist?.().catch(() => {});
+    saving = false; closeEditor(); notify(name+' saved to Sounds.'); navigator.storage?.persist?.().catch(() => {});
   } catch (error) { editorError(storageMessage(error)); } finally { saving = false; $('#save').disabled = false; }
 };
 $('#keep').onclick = () => $('#delete-dialog').close();
@@ -2432,7 +2564,8 @@ $('#confirm-delete').onclick = async () => {
     await writeBoard(next, { profile:data, backup:true });
     applyProfile(data);
     for (const key of [...buffers.keys()]) if (key.startsWith(deleteId)) buffers.delete(key);
-    board = next; render(); $('#delete-dialog').close();
+    stopSound(); board = next; render(); $('#delete-dialog').close();
+    notify('Sound deleted.');
   } catch (error) { $('#delete-error').textContent = storageMessage(error); $('#delete-error').hidden = false; }
   finally { busyBoard = false; $('#confirm-delete').disabled = false; $('#keep').disabled = false; }
 };
@@ -2455,6 +2588,19 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('blur', cancelHold);
 document.addEventListener('contextmenu', e => { if ($('#parents').hidden && !$('#gate').open) e.preventDefault(); });
+// Keep real scrolling and horizontal gestures, block rubber-banding at dialog edges.
+let touchY=0;
+document.addEventListener('touchstart',e=>{touchY=e.touches[0].clientY;},{passive:true});
+document.addEventListener('touchmove',e=>{
+  const panel=e.target.closest('dialog[open]');
+  if (!panel || e.touches.length!==1 || e.target.closest('input[type=range],canvas,#photo-preview')) return;
+  const y=e.touches[0].clientY,dy=y-touchY; touchY=y;
+  for (let node=e.target;node && panel.contains(node);node=node.parentElement) {
+    if (node!==panel && !/auto|scroll/.test(getComputedStyle(node).overflowY)) continue;
+    if ((dy>0 && node.scrollTop>0) || (dy<0 && node.scrollTop+node.clientHeight<node.scrollHeight-1)) return;
+  }
+  if (dy && e.cancelable) e.preventDefault();
+},{passive:false});
 document.addEventListener('touchmove', e => { if ($('#parents').hidden && !$('#gate').open && !e.target.closest('#story-queue')) e.preventDefault(); }, { passive: false });
 
 // Read user media without decoding every sound into memory. Never discard a damaged recording.
