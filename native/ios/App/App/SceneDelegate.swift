@@ -39,7 +39,7 @@ final class TinySoundsController: CAPBridgeViewController {
 public final class GoogleLoginPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
     public let identifier = "GoogleLoginPlugin"
     public let jsName = "GoogleLogin"
-    public let pluginMethods = [CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods = ["open"].compactMap { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
     private var browser: ASWebAuthenticationSession?
     private var anchor: UIWindow?
 
