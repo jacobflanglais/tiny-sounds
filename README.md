@@ -55,7 +55,7 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 
 Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
 
-## Releases v22–v28
+## Releases v22–v29
 
 - **v22** improves interrupted playback, startup, hidden-tab activity and recovery when a cloud board disappears.
 - **v23** adds system, light and dark appearance options and revised navigation.
@@ -64,6 +64,7 @@ Hold the gear and open **Account & sync** in the header. Sign in with the same a
 - **v26** adds Account → Family sharing to the web app. Share a snapshot of active names, emoji and main sounds or request one voice recording. Anyone with a link can use it. Links expire after seven days, with up to four active at once. Review and save contributions before expiration. Revoke links to close access. Changes after sharing require a new snapshot. Apply the family migration in supabase/migrations before enabling this on another backend.
 - **v27** adds privacy controls, local erasure and a grown-up check. This version initially required the check on iOS.
 - **v28** makes the question optional in Modes on both platforms. The three-second hold always applies. The [local iOS edition](native/APP-STORE.md) uses a native microphone for sounds, variations and recorded names. Add a sound also supports drawing an icon and choosing the exact tile to move off a full play board. Bedtime starts its own optional countdown and stays silent at zero until a parent exits.
+- **v29** adds native iOS playback, speech, microphone metering and Save to Files. Modes groups backups with previous versions on iOS. Spoken names need a recording or an enabled device voice. Preview works without changing these settings. The editor offers line symbols, custom text, photos or drawings with independent ink and tile colors.
 
 ### Release verification
 

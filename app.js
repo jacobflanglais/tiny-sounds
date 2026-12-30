@@ -223,7 +223,7 @@ const syncAdapter = {
     $('#media-warning').hidden = true;
     if (findMode) stopFindGame();
     if (storyMode) stopStoryMode();
-    board = items; buffers.clear(); stopSound(); render(); Promise.allSettled(activeItems().map(item => decodeSound(item)));
+    board = items; buffers.clear(); stopSound(); render(); if (!boardMedia()) Promise.allSettled(activeItems().map(item => decodeSound(item)));
   },
   async checkCurrent(expected) {
     return new Promise((resolve, reject) => {
@@ -280,7 +280,30 @@ function targetOutputGain() {
   }
   return Math.max(0.05, Math.min(0.85, calmCap));
 }
+// The bundled player bypasses WKWebView's interrupted audio context after capture.
+function boardMedia() {
+  return window.localEdition && window.Capacitor?.Plugins?.BoardMedia;
+}
+async function playNative(item, blob, options, current) {
+  const plugin = boardMedia();
+  const bonus = !blob && (item.bonusKey || savedBonusKey(item));
+  const audio = !blob && TinyLibrary.isLibrary(item) ? DEMO_SOUNDS[item.catalogKey]
+    : bonus ? BONUS_SOUNDS[bonus] : (await blobToDataURL(blob || item.audio)).split(',')[1];
+  if (!current()) return;
+  const entry = {nativeId:crypto.randomUUID(),tileId:options.tileId};
+  activeSources.add(entry);
+  updatePlayingClasses();
+  try {
+    await plugin.play({id:entry.nativeId, audio, gain:targetOutputGain(), calm:prefs.calmMode,
+      start:options.startFrac, end:options.endFrac, volume:options.volume, limit:options.maxSeconds});
+  } finally {
+    activeSources.delete(entry);
+    updatePlayingClasses();
+  }
+}
 function updateOutputGain() {
+  const media = boardMedia();
+  if (media) media.gain({gain:targetOutputGain()}).catch(()=>{});
   if (!audioContext || !output) return;
   try {
     output.gain.cancelScheduledValues(audioContext.currentTime);
@@ -334,7 +357,8 @@ async function decodeSound(item, cacheKey) {
   const key = typeof cacheKey === 'string' && cacheKey ? cacheKey : item.id;
   if (buffers.has(key)) return buffers.get(key);
   let data;
-  if (item.bonusKey) data = TinyLibrary.bonusAudioBytes(item.bonusKey);
+  const bonus = item.bonusKey || savedBonusKey(item);
+  if (bonus) data = TinyLibrary.bonusAudioBytes(bonus);
   else if (TinyLibrary.isLibrary(item)) data = TinyLibrary.audioBytes(item.catalogKey);
   else data = await item.audio.arrayBuffer();
   const buffer = attenuateBuffer(await audioEngine().decodeAudioData(data));
@@ -354,6 +378,10 @@ function updatePlayingClasses() {
 function stopEntry(entry) {
   if (!activeSources.has(entry)) return;
   activeSources.delete(entry);
+  if (entry.nativeId) {
+    boardMedia().halt({id:entry.nativeId}).catch(()=>{});
+    return;
+  }
   clearTimeout(entry.timer);
   entry.onDone?.();
   try {
@@ -375,7 +403,12 @@ function stopSound() {
   audioEpoch++;
   tileSessions.clear();
   playSequence++;
-  for (const entry of [...activeSources]) stopEntry(entry);
+  const media = boardMedia();
+  if (media) media.halt({}).catch(()=>{});
+  for (const entry of [...activeSources]) {
+    if (entry.nativeId) activeSources.delete(entry);
+    else stopEntry(entry);
+  }
   try { window.speechSynthesis?.cancel(); } catch {}
   updatePlayingClasses();
 }
@@ -418,24 +451,26 @@ function startBufferWithGain(context, buffer, options = {}) {
 }
 const localVoice = () => window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.startsWith('en'));
 function speakDeviceLabel(text) {
+  const media = boardMedia();
+  if (media) return media.speak({text,gain:targetOutputGain()}).then(()=>true,()=>false);
   return new Promise(resolve => {
-    if (!window.speechSynthesis || !text) return resolve();
+    if (!window.speechSynthesis || !text) return resolve(false);
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       if (window.localEdition) {
         const voice = localVoice();
-        if (!voice) return resolve();
+        if (!voice) return resolve(false);
         u.voice = voice;
       }
       u.rate = prefs.calmMode ? 0.85 : 0.96;
       u.pitch = 1.05;
       u.volume = targetOutputGain();
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
+      u.onend = () => resolve(true);
+      u.onerror = () => resolve(false);
       window.speechSynthesis.speak(u);
-      setTimeout(resolve, 2500);
-    } catch { resolve(); }
+      setTimeout(()=>resolve(false), 4500);
+    } catch { resolve(false); }
   });
 }
 function playChime() {
@@ -458,10 +493,14 @@ function playChime() {
     });
   } catch {}
 }
-async function playLabelClip(item, sequence, isCurrentSeq) {
+async function playLabelClip(item, sequence, isCurrentSeq, device=prefs.ttsFallback) {
   const ex = extrasFor(item);
   if (ex.spokenLabel instanceof Blob) {
     try {
+      if (boardMedia()) {
+        await playNative(item,ex.spokenLabel,{tileId:item.id},isCurrentSeq);
+        return true;
+      }
       const key = `${item.id}:label`;
       if (!buffers.has(key)) buffers.set(key, await decodeBlob(ex.spokenLabel));
       if (!isCurrentSeq()) return;
@@ -469,10 +508,10 @@ async function playLabelClip(item, sequence, isCurrentSeq) {
       await new Promise(resolve => {
         startBufferWithGain(context, buffers.get(key), { tileId: item.id, volume: 1, onDone: resolve });
       });
-    } catch {}
-  } else if (prefs.ttsFallback && item.name) {
-    await speakDeviceLabel(item.name);
+      return true;
+    } catch { /* Try the optional device voice below. */ }
   }
+  return Boolean(device && item.name && isCurrentSeq()) && speakDeviceLabel(item.name);
 }
 function nextClipFor(item) {
   const ex = extrasFor(item);
@@ -504,9 +543,10 @@ async function playSound(item, opts = {}) {
       const base = key.split(':')[0];
       if (!keep.has(base)) buffers.delete(key);
     }
-    setAudioSession('playback');
-    const context = audioEngine();
-    const resume = context.state === 'running' ? null : context.resume();
+    const native = boardMedia();
+    if (!native) setAudioSession('playback');
+    const context = native ? null : audioEngine();
+    const resume = !context || context.state === 'running' ? null : context.resume();
     if (!prefs.chordMode && !opts.keepOthers) stopSound();
     const sequence = ++playSequence;
     const epoch = audioEpoch;
@@ -515,7 +555,12 @@ async function playSound(item, opts = {}) {
     const isCurrentSeq = () => epoch===audioEpoch && !document.hidden &&
       (layered ? tileSessions.get(item.id)===sequence : sequence===playSequence);
     const ex = opts.previewExtras || extrasFor(item);
-    const useLabel = !opts.skipLabels && prefs.spokenLabels !== 'off';
+    const order = opts.labelOrder || prefs.spokenLabels;
+    const useLabel = !opts.skipLabels && order !== 'off';
+    const sayName = async () => {
+      const heard = await playLabelClip(item,sequence,isCurrentSeq,opts.deviceVoice);
+      if (opts.labelOrder && !heard && isCurrentSeq()) $('#label-example').textContent='No voice available. Record a spoken name in Edit sound.';
+    };
     const clip = opts.forceMain ? { cacheKey: item.id, blob: null, target: item, isExtra: false } : nextClipFor(item);
     if (item.id === 'preview') buffers.delete('preview');
     const cached = !opts.overrideBuffer ? buffers.get(clip.cacheKey) : null;
@@ -530,44 +575,53 @@ async function playSound(item, opts = {}) {
     // Safari can interrupt the audio context during calls or microphone use.
     if (resume) await resume;
     if (!isCurrentSeq()) return;
-    if (cached && !useLabel && !opts.waitForEnd) {
+    if (!native && cached && !useLabel && !opts.waitForEnd) {
       startBufferWithGain(context, cached, playOpts);
       return;
     }
 
 
     const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-    if (useLabel && prefs.spokenLabels === 'before') {
-      await playLabelClip(item, sequence, isCurrentSeq);
+    if (useLabel && order === 'before') {
+      await sayName();
       if (!isCurrentSeq() || document.hidden) return;
       if (prefs.sayItPause) { await pause(900); if (!isCurrentSeq() || document.hidden) return; }
     }
-    let buffer = opts.overrideBuffer || cached;
-    if (!buffer) {
-      buffer = clip.blob ? await decodeBlob(clip.blob) : await decodeSound(clip.target, clip.cacheKey);
-      if (!opts.overrideBuffer && clip.cacheKey !== 'preview') buffers.set(clip.cacheKey, buffer);
+    if (native) {
+      await playNative(item,clip.blob,playOpts,isCurrentSeq);
+    } else {
+      let buffer = opts.overrideBuffer || cached;
+      if (!buffer) {
+        buffer = clip.blob ? await decodeBlob(clip.blob) : await decodeSound(clip.target, clip.cacheKey);
+        if (!opts.overrideBuffer && clip.cacheKey !== 'preview') buffers.set(clip.cacheKey, buffer);
+      }
+      if (!isCurrentSeq() || document.hidden) return;
+      await new Promise(resolve => {
+        startBufferWithGain(context, buffer, { ...playOpts, onDone: resolve });
+      });
     }
-    if (!isCurrentSeq() || document.hidden) return;
-    await new Promise(resolve => {
-      startBufferWithGain(context, buffer, { ...playOpts, onDone: resolve });
-    });
-    if (useLabel && prefs.spokenLabels === 'after' && isCurrentSeq() && !document.hidden) {
+    if (useLabel && order === 'after' && isCurrentSeq() && !document.hidden) {
       if (prefs.sayItPause) { await pause(900); if (!isCurrentSeq() || document.hidden) return; }
-      await playLabelClip(item, sequence, isCurrentSeq);
+      await sayName();
     }
-  } catch { notify('This sound could not play. Open parent controls to record it again.'); }
+  } catch {
+    if (opts.labelOrder) $('#label-example').textContent='Preview unavailable. Try another sound.';
+    else if ($('#editor').open) editorError('Could not play this take. Try another take or record again.');
+    else notify('Could not play '+item.name+'. Try another tile or reopen the app.');
+  }
 }
 
 function visual(item, url) {
   if (url) {
     const img = document.createElement('img');
     img.src = url; img.alt = ''; img.draggable = false;
+    if (effectiveEmoji(item)==='✎') img.classList.add('ink-layer');
     applyFrameStyle(img, extrasFor(item).photoFrame);
     return img;
   }
   const emoji = document.createElement('span');
   emoji.className = 'tile-emoji';
-  emoji.textContent = effectiveEmoji(item);
+  paintSymbol(emoji,effectiveEmoji(item));
   return emoji;
 }
 // Device-only controls and history stay out of the account manifest.
@@ -663,13 +717,18 @@ $('#clear-recent').onclick = async () => {
   catch (err) { notify(storageMessage(err)); }
 };
 $('#shuffle').onclick = async () => {
-  const pool = [...board], previous = board;
+  stopSound();
+  const previous = board;
+  // Keep damaged recordings in Sounds for recovery, never pick one for Play.
+  const pool = board.filter(i=>TinyLibrary.isLibrary(i) || savedBonusKey(i) || (i.audio?.size && !unreadableAudio.has(i.id)));
   for (let i=pool.length-1;i>0;i--) {
     const j = Math.floor(Math.random()*(i+1));
     [pool[i],pool[j]]=[pool[j],pool[i]];
   }
   const count = Math.min(playLimit(),activeItems().length || 4);
-  if (await commitCollection(pool.map((item,i)=>({...item,active:i<count})))) {
+  if (!pool.length) { notify('No playable tiles available.'); return; }
+  const ordered = [...pool,...board.filter(i=>!pool.includes(i))];
+  if (await commitCollection(ordered.map((item,i)=>({...item,active:i<Math.min(pool.length,count)})))) {
     beforeShuffle = {previous, shuffled:board};
     $('#undo-shuffle').hidden=false;
   }
@@ -1297,7 +1356,7 @@ function renderSettingsPanel() {
   $('#pref-high-contrast').checked = Boolean(prefs.highContrast);
   $('#pref-max-volume').value = Math.round((prefs.maxVolume || 0.65) * 100);
   $('#max-volume-val').textContent = `${$('#pref-max-volume').value}%`;
-  $('#label-example').textContent='';
+  updateLabelControls();
   $('#pref-spoken-labels').value = prefs.spokenLabels || 'off';
   $('#pref-tts-fallback').checked = Boolean(prefs.ttsFallback);
   $('#pref-say-it-pause').checked = Boolean(prefs.sayItPause);
@@ -1403,7 +1462,7 @@ function iconButton(text,label) {
 }
 async function commitCollection(next) {
   if (busyBoard || saving) return false; busyBoard = true;
-  try { await writeBoard(next); board = next; render(); Promise.allSettled(activeItems().map(item => decodeSound(item))); return true; }
+  try { await writeBoard(next); board = next; render(); if (!boardMedia()) Promise.allSettled(activeItems().map(item => decodeSound(item))); return true; }
   catch (error) { notify(storageMessage(error)); return false; } finally { busyBoard = false; }
 }
 async function reorder(id, target) {
@@ -1477,7 +1536,7 @@ for (const [id, key] of [
   ['pref-tts-fallback', 'ttsFallback'],
   ['pref-say-it-pause', 'sayItPause']
 ]) {
-  $('#' + id).onchange = async (e) => { prefs[key] = Boolean(e.target.checked); if (key === 'chordMode' && !prefs.chordMode) stopSound(); await persistPrefs(); };
+  $('#' + id).onchange = async (e) => { prefs[key] = Boolean(e.target.checked); if (key==='ttsFallback') updateLabelControls(); if (key === 'chordMode' && !prefs.chordMode) stopSound(); await persistPrefs(); };
 }
 $('#pref-max-volume').oninput = (e) => {
   const v = Number(e.target.value);
@@ -1486,25 +1545,43 @@ $('#pref-max-volume').oninput = (e) => {
   updateOutputGain();
 };
 $('#pref-max-volume').onchange = () => persistPrefs();
-$('#try-label').onclick = () => {
-  const status = $('#label-example');
-  const item = activeItems().find(i=>extrasFor(i).spokenLabel) || activeItems()[0];
-  if (prefs.spokenLabels==='off') status.textContent='Choose before or after the sound to try it.';
-  else if (!item) status.textContent='Add a tile to Play first.';
-  else if (!extrasFor(item).spokenLabel && !prefs.ttsFallback) status.textContent='Record a name on a Play tile or turn on device voice.';
-  else if (!extrasFor(item).spokenLabel && (!window.speechSynthesis || (window.localEdition && !localVoice()))) status.textContent='No English device voice available. Record a name instead.';
-  else {
-    status.textContent='Listen for “'+item.name+'” '+prefs.spokenLabels+' the sound.';
-    playSound(item,{forceMain:true});
+function labelExample() {
+  return activeItems().find(i=>extrasFor(i).spokenLabel) || activeItems()[0] || board.find(TinyLibrary.isLibrary);
+}
+function updateLabelControls() {
+  const recorded = activeItems().filter(i=>extrasFor(i).spokenLabel).length;
+  const available = recorded>0 || prefs.ttsFallback;
+  $('#label-requirements').textContent = recorded
+    ? recorded+(recorded===1 ? ' Play tile has' : ' Play tiles have')+' a recorded name. Device voice can read the rest.'
+    : 'No spoken names on Play yet. Turn on device voice or record a name in Edit sound first.';
+  const order = $('#pref-spoken-labels');
+  order.disabled = !available && prefs.spokenLabels==='off';
+  for (const option of order.options) option.disabled = !available && option.value!=='off';
+  $('#pref-say-it-pause').disabled = !available || prefs.spokenLabels==='off';
+  $('#try-label').textContent='Preview “'+(labelExample()?.name || 'name')+'”';
+  $('#label-example').textContent=prefs.spokenLabels!=='off' ? ''
+    : 'Preview uses a recorded name or device voice before the sound. It won’t change Play.';
+}
+$('#try-label').onclick = async () => {
+  const item = labelExample();
+  if (!item) return;
+  const order = prefs.spokenLabels==='after' ? 'after' : 'before';
+  const status = $('#label-example'), button = $('#try-label');
+  if (button.dataset.playing) { stopSound(); return; }
+  status.textContent=(extrasFor(item).spokenLabel ? 'Recorded name' : 'Device voice')+' '+order+' the sound.';
+  button.dataset.playing='yes';
+  button.textContent='Stop preview';
+  try { await playSound(item,{forceMain:true,labelOrder:order,deviceVoice:true}); }
+  finally {
+    delete button.dataset.playing;
+    button.textContent='Preview “'+item.name+'”';
   }
 };
 $('#pref-spoken-labels').onchange = async e => {
-  prefs.spokenLabels = e.target.value;
-  $('#label-example').textContent = prefs.spokenLabels!=='off' && !prefs.ttsFallback && !activeItems().some(i=>extrasFor(i).spokenLabel)
-    ? 'No recorded names on Play yet. Turn on device voice or record a name in Edit sound.' : '';
+  prefs.spokenLabels=e.target.value;
+  updateLabelControls();
   await persistPrefs();
 };
-
 
 /* Print-to-card export */
 $('#print-cards').onclick = () => {
@@ -1536,6 +1613,7 @@ async function dataURLToBlob(url) {
 }
 $('#export-board').onclick = async () => {
   try {
+    $('#export-board').disabled=true;
     $('#backup-status').textContent = 'Preparing backup file…';
     const items = [];
     for (const item of board) {
@@ -1560,8 +1638,8 @@ $('#export-board').onclick = async () => {
     const payload = { format: 'tiny-sounds-backup', version: 2, exportedAt: new Date().toISOString(), items, prefs, itemExtras: serializedExtras, customPresets };
     const file = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     if (window.exportNativeBackup) {
-      await window.exportNativeBackup(file);
-      $('#backup-status').textContent='Backup ready. Keep the saved file private.';
+      const saved = await window.exportNativeBackup(file);
+      $('#backup-status').textContent = saved===false ? 'Cancelled. No backup saved.' : saved ? 'Backup saved. Keep the file private.' : 'Share sheet closed. Check Files for your backup.';
       return;
     }
     const url = URL.createObjectURL(file);
@@ -1569,7 +1647,8 @@ $('#export-board').onclick = async () => {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     $('#backup-status').textContent = `Exported ${items.length} sounds (${Math.round(file.size / 1024)} KB).`;
-  } catch (err) { $('#backup-status').textContent = `Export failed: ${err?.message || 'try again.'}`; }
+  } catch (err) { $('#backup-status').textContent = 'Could not export. '+(err?.message || 'Please retry.'); }
+  finally { $('#export-board').disabled=false; }
 };
 $('#import-board').onclick = () => $('#import-file').click();
 $('#import-file').onchange = async (event) => {
@@ -1757,6 +1836,26 @@ $('#library-search').oninput = renderSavedCollections; $('#library-category').on
 $('#cancel-swap').onclick = () => { if (!busyBoard) $('#swap-dialog').close(); }; $('#swap-dialog').addEventListener('cancel', e => { if (busyBoard) e.preventDefault(); });
 
 /* Editor: color picker, emoji picker, photo framing, trim/waveform, extra clips, spoken label */
+// Store a portable character. Draw our own paths for consistent iOS and web artwork.
+const symbols = new Map([
+  ['★',['Star','M12 2 15 8.6 22 9.5 17 14.6 18.4 22 12 18.4 5.6 22 7 14.6 2 9.5 9 8.6Z']],
+  ['♥',['Heart','M12 21C7 17 2 13.5 2 8A5.5 5.5 0 0 1 12 5A5.5 5.5 0 0 1 22 8C22 13.5 17 17 12 21Z']],
+  ['♫',['Music','M9 17V5L21 2V15M9 9L21 6M9 17a3.5 3 0 1 0 0 .1M21 15a3.5 3 0 1 0 0 .1']],
+  ['☀',['Sun','M17 12a5 5 0 1 0 0 .1M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5']],
+  ['☾',['Moon','M20 16A10 10 0 0 1 9 3a9.5 9.5 0 1 0 11 13ZM17 3v6M14 6h6']],
+  ['🐾',['Paw','M6 17Q12 6 18 17Q20 23 12 20Q4 23 6 17ZM6 10a1.8 2.5 0 1 0 0 .1M11 6a1.8 2.5 0 1 0 0 .1M17 6a1.8 2.5 0 1 0 0 .1M22 10a1.8 2.5 0 1 0 0 .1']],
+  ['🚙',['Car','M3 16V11L6 5H18L21 11V16H3ZM3 11H21M6 16V19M18 16V19M6 13.5H7M17 13.5H18']],
+  ['⌂',['Home','M2 11 12 3 22 11M5 10V21H10V15H14V21H19V10']]
+]);
+function paintSymbol(el,value) {
+  const def = symbols.get(value);
+  if (!def) { el.textContent=value; return; }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('class','tile-symbol');
+  svg.setAttribute('aria-hidden','true');
+  const path = document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d',def[1]); svg.append(path); el.replaceChildren(svg);
+}
 function renderPickers() {
   const cp = $('#color-picker'); cp.replaceChildren();
   const curColor = draftExtras?.colorOverride || draft?.color || COLORS[0];
@@ -1768,38 +1867,40 @@ function renderPickers() {
       draft.color = hex;
       draftExtras.colorOverride = hex;
       $('#photo-preview').style.background = hex;
+      sketch.style.background = hex;
       renderPickers();
     };
     cp.append(b);
   }
   const ep = $('#emoji-picker'); ep.replaceChildren();
   const curEmoji = draftExtras?.emojiOverride || draft?.emoji || '☺';
-  for (const em of TinyLibrary.emojiChoices) {
+  for (const [em,[name]] of symbols) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'emoji-choice';
-    b.textContent = em; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `Icon ${em}`);
+    paintSymbol(b,em); b.dataset.symbol=em; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', name);
     b.setAttribute('aria-checked', String(curEmoji === em));
     b.onclick = () => {
       draft.emoji = em;
       draftExtras.emojiOverride = em;
-      $('#emoji-input').value = em;
+      $('#emoji-input').value = '';
       updatePhotoPreview();
       renderPickers();
     };
     ep.append(b);
   }
-  $('#emoji-input').value = curEmoji;
+  $('#emoji-input').value = curEmoji==='☺' || symbols.has(curEmoji) ? '' : curEmoji;
 }
 $('#emoji-input').oninput = (e) => {
   const val = e.target.value.trim();
-  if (!val || !draft) return;
-  draft.emoji = val; draftExtras.emojiOverride = val;
+  if (!draft) return;
+  draft.emoji = val || '☺'; draftExtras.emojiOverride = draft.emoji;
+  for (const b of $('#emoji-picker').children) b.setAttribute('aria-checked',String(b.dataset.symbol===val));
   updatePhotoPreview();
 };
 // Drawings use the same local image format, framing and backup path as photos.
 const sketch = $('#sketch'), pen = sketch.getContext('2d');
 function clearSketch() {
-  pen.fillStyle = draftExtras?.colorOverride || draft.color;
-  pen.fillRect(0,0,sketch.width,sketch.height);
+  sketch.style.background = draftExtras?.colorOverride || draft.color;
+  pen.clearRect(0,0,sketch.width,sketch.height);
   $('#use-sketch').disabled=true;
 }
 $('#draw-icon').ontoggle = () => {
@@ -1813,7 +1914,7 @@ function drawPoint(e) {
 sketch.onpointerdown = e => {
   if (!e.isPrimary || e.button!==0) return;
   sketch.setPointerCapture(e.pointerId);
-  pen.lineWidth=16; pen.lineCap='round'; pen.lineJoin='round'; pen.strokeStyle='#263e34';
+  pen.lineWidth=16; pen.lineCap='round'; pen.lineJoin='round'; pen.strokeStyle=$('#ink').value;
   pen.beginPath(); pen.moveTo(...drawPoint(e)); pen.lineTo(...drawPoint(e)); pen.stroke();
   $('#use-sketch').disabled=false;
 };
@@ -1826,11 +1927,17 @@ $('#use-sketch').onclick = () => {
   if (photoPending) return;
   photoPending=true;
   $('#save').disabled=true;
-  sketch.toBlob(blob=>{
+  // Keep the ink on white so the tile tint can change independently after saving.
+  const layer = document.createElement('canvas');
+  layer.width=sketch.width; layer.height=sketch.height;
+  const ctx=layer.getContext('2d');
+  ctx.fillStyle='white'; ctx.fillRect(0,0,layer.width,layer.height); ctx.drawImage(sketch,0,0);
+  layer.toBlob(blob=>{
     if (session!==editorSession) return;
     photoPending=false;
     $('#save').disabled=recordingPending;
     if (!blob) { editorError('Could not save the drawing. Please try again.'); return; }
+    draft.emoji=draftExtras.emojiOverride='✎';
     draft.photo=blob; draftExtras.photoFrame={zoom:1,x:0,y:0};
     $('#draw-icon').open=false;
     updatePhotoPreview();
@@ -1840,18 +1947,21 @@ $('#use-sketch').onclick = () => {
 function updatePhotoPreview() {
   if (photoURL) URL.revokeObjectURL(photoURL);
   photoURL = draft.photo ? URL.createObjectURL(draft.photo) : null;
+  const drawing = photoURL && (draftExtras.emojiOverride || draft.emoji)==='✎';
   $('#icon-options').hidden = Boolean(photoURL);
+  $('#color-options').hidden = $('#draw-icon').hidden = Boolean(photoURL && !drawing);
   const box = $('#photo-preview');
   box.style.background = draftExtras?.colorOverride || draft.color || COLORS[0];
   if (photoURL) {
     const img = document.createElement('img'); img.src = photoURL; img.alt = ''; img.draggable = false;
+    if (drawing) img.classList.add('ink-layer');
     applyFrameStyle(img, draftExtras?.photoFrame);
     box.replaceChildren(img); box.classList.add('has-image');
-    $('#photo-frame-controls').hidden = false; $('#clear-photo').hidden = false;
+    $('#photo-frame-controls').hidden = Boolean(drawing); $('#clear-photo').hidden = false;
     const z = draftExtras?.photoFrame?.zoom || 1;
     $('#photo-zoom').value = z; $('#photo-zoom-val').textContent = `${z.toFixed(1)}×`;
   } else {
-    const span = document.createElement('span'); span.textContent = draftExtras?.emojiOverride || draft.emoji || '☺';
+    const span = document.createElement('span'); paintSymbol(span,draftExtras?.emojiOverride || draft.emoji || '☺');
     box.replaceChildren(span); box.classList.remove('has-image');
     $('#photo-frame-controls').hidden = true; $('#clear-photo').hidden = true;
   }
@@ -1869,7 +1979,9 @@ $('#photo-reset-frame').onclick = () => {
   $('#photo-zoom').value = 1; $('#photo-zoom-val').textContent = '1.0×';
   const img = $('#photo-preview img'); if (img) applyFrameStyle(img, draftExtras.photoFrame);
 };
-$('#clear-photo').onclick = () => { if (!draft) return; draft.photo = null; draftExtras.photoFrame = null; updatePhotoPreview(); };
+$('#clear-photo').onclick = () => { if (!draft) return;
+  if ((draftExtras.emojiOverride || draft.emoji)==='✎') draft.emoji=draftExtras.emojiOverride='☺';
+  draft.photo = null; draftExtras.photoFrame = null; updatePhotoPreview(); renderPickers(); };
 // Drag-to-pan photo framing
 let panState = null;
 $('#photo-preview').addEventListener('pointerdown', (e) => {
@@ -2022,7 +2134,7 @@ function renderExtraClipsUI() {
     const label = document.createElement('span'); label.textContent = `Variation ${idx + 1}`;
     const acts = document.createElement('div'); acts.className = 'photo-btn-row';
     const pbtn = document.createElement('button'); pbtn.type = 'button'; pbtn.className = 'text-button'; pbtn.textContent = '▷ Play';
-    pbtn.onclick = () => playSound({ id: 'preview', audio: clip.audio }, { skipLabels: true, noIndicator: true });
+    pbtn.onclick = () => previewTake(pbtn,clip.audio);
     const rbtn = document.createElement('button'); rbtn.type = 'button'; rbtn.className = 'text-button'; rbtn.textContent = 'Remove';
     rbtn.onclick = () => { draftExtras.extraClips = draftExtras.extraClips.filter(c => c.id !== clip.id); renderExtraClipsUI(); };
     acts.append(pbtn, rbtn); row.append(label, acts); list.append(row);
@@ -2037,9 +2149,18 @@ function renderLabelClipUI() {
   $('#record-label-clip').textContent = has ? 'Re-record' : 'Record name';
   $('#label-clip-status').textContent = has ? (prefs.spokenLabels==='off' ? 'Name recorded. Choose before or after in Modes → Spoken labels to hear it on Play.' : 'This name will play '+prefs.spokenLabels+' the sound.') : 'Record yourself saying the name (e.g., “Cow” or “Grandma”).';
 }
-$('#preview-label-clip').onclick = () => {
-  if (draftExtras?.spokenLabel) playSound({ id: 'preview', audio: draftExtras.spokenLabel }, { skipLabels: true, noIndicator: true });
-};
+async function previewTake(button,audio,main=false) {
+  if (!audio || recordingPending) return;
+  if (button.dataset.playing) { stopSound(); return; }
+  const original=button.textContent;
+  button.dataset.playing='yes'; button.textContent='Stop preview';
+  stopSound();
+  try {
+    await playSound({id:'preview',audio},{forceMain:true,skipLabels:true,noIndicator:true,waitForEnd:true,
+      previewExtras:main ? draftExtras : {},overrideBuffer:main ? currentWaveformBuffer : null});
+  } finally { delete button.dataset.playing; button.textContent=original; }
+}
+$('#preview-label-clip').onclick = e => previewTake(e.currentTarget,draftExtras?.spokenLabel);
 $('#clear-label-clip').onclick = () => { if (draftExtras) { draftExtras.spokenLabel = null; renderLabelClipUI(); } };
 
 function openEditor(item) {
@@ -2116,6 +2237,7 @@ async function choosePhoto(event) {
       } catch { /* Manual framing remains available. */ }
     }
     if (session !== editorSession) return;
+    if ((draftExtras.emojiOverride || draft.emoji)==='✎') draft.emoji=draftExtras.emojiOverride='☺';
     draft.photo = blob; draftExtras.photoFrame = frame; updatePhotoPreview();
   } catch (error) { if (session === editorSession) editorError(error.message === 'The source image cannot be decoded.' ? 'Could not open this photo. Try a JPEG or PNG.' : error.message); }
   finally { if (imageURL) URL.revokeObjectURL(imageURL); if (session === editorSession) { photoPending = false; $('#save').disabled = false; } }
@@ -2145,6 +2267,9 @@ function nativeRecorder(plugin, seconds) {
 }
 function releaseMicrophone() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
 function resetRecordButtons() {
+  $('#record-meter').hidden=true;
+  $('#record-time').textContent='Up to 15 seconds';
+  for (const control of document.querySelectorAll('#preview,#preview-label-clip,#extra-clips-list button')) control.disabled=false;
   $('#import-clip').disabled=$('#takes').disabled=false;
   $('#import-clip').textContent='Import audio or video';
   $('#preview').hidden = !draft?.audio;
@@ -2204,6 +2329,7 @@ async function beginRecording(target) {
         const blob = new Blob(chunks, { type: active.mimeType || chunks[0]?.type });
         if (!blob.size) throw new Error('No sound was captured. Please record again.');
         const buf = await decodeBlob(blob);
+        if (!buf.getChannelData(0).some(v=>Math.abs(v)>.0001)) throw new Error('silent');
         if (session !== editorSession) return;
         if (doneTarget === 'main') {
           addTake(blob,buf);
@@ -2214,7 +2340,11 @@ async function beginRecording(target) {
           draftExtras.spokenLabel = blob;
           renderLabelClipUI();
         }
-      } catch { if (session === editorSession) editorError('Could not read this recording. Please record again.'); }
+      } catch (error) {
+        if (session===editorSession) editorError(error.message==='silent'
+          ? 'No sound detected. Speak closer to the microphone and try again.'
+          : 'Could not read this recording. Please record again.');
+      }
       finally { if (session === editorSession) { recordingPending = false; $('#save').disabled = false; resetRecordButtons(); } }
     };
     await active.start();
@@ -2223,9 +2353,18 @@ async function beginRecording(target) {
     recordStarted = performance.now(); activeBtn.disabled = false;
     if (target === 'main') { activeBtn.classList.add('recording'); $('#record-label').textContent = 'Stop recording'; $('#preview').hidden = true; $('#record-help').textContent = 'Listening… tap stop when you’re done.'; }
     else { activeBtn.classList.add('recording-active'); activeBtn.textContent = 'Stop'; }
+    const meter=$('#record-meter'), level=meter.querySelector('meter');
+    for (const control of document.querySelectorAll('#preview,#preview-label-clip,#extra-clips-list button')) control.disabled=true;
+    activeBtn.after(meter);
+    meter.hidden=false;
+    level.value=0; level.hidden=!native?.level;
+    $('#meter-message').textContent=target==='label' ? 'Recording name' : target==='extra' ? 'Recording variation' : 'Recording sound';
+    $('#record-time').textContent='';
     const tick = () => {
       const elapsed = (performance.now() - recordStarted) / 1000;
-      if (target === 'main') $('#record-time').textContent = `${Math.min(maxSecs, Math.floor(elapsed))} / ${maxSecs} seconds`;
+      if (native?.level) native.level().then(({db})=>{
+        if (recorder===active) level.value=Math.max(0,Math.min(1,(db+60)/60));
+      }).catch(()=>{level.hidden=true;});
       if (elapsed >= maxSecs) stopRecording();
     };
     tick(); recordTimer = setInterval(tick, 200);
@@ -2241,9 +2380,7 @@ async function beginRecording(target) {
 $('#record').onclick = () => beginRecording('main');
 $('#record-extra').onclick = () => beginRecording('extra');
 $('#record-label-clip').onclick = () => beginRecording('label');
-$('#preview').onclick = () => {
-  if (draft?.audio) playSound({ ...draft, id: 'preview' }, { forceMain: true, skipLabels: true, noIndicator: true, previewExtras: draftExtras, overrideBuffer: currentWaveformBuffer });
-};
+$('#preview').onclick = e => previewTake(e.currentTarget,draft?.audio,true);
 
 $('#editor-form').onsubmit = async event => {
   event.preventDefault(); if (saving || photoPending || recordingPending || busyBoard) return; editorError();
@@ -2277,9 +2414,10 @@ $('#editor-form').onsubmit = async event => {
     if (!library || personalized) { extra.colorOverride = null; extra.emojiOverride = null; }
     const data = { ...profile(), itemExtras: { ...itemExtras, [item.id]: extra } };
     await writeBoard(next, { profile: data, backup: Boolean(original && !personalized) });
-    board = next; itemExtras = data.itemExtras;
+    board = next; itemExtras = data.itemExtras; unreadableAudio.delete(item.id);
     for (const key of [...buffers.keys()]) if (key.startsWith(item.id)) buffers.delete(key);
-    await decodeSound(item).catch(() => {}); render();
+    if (!boardMedia()) await decodeSound(item).catch(() => {});
+    render();
     saving = false; closeEditor(); navigator.storage?.persist?.().catch(() => {});
   } catch (error) { editorError(storageMessage(error)); } finally { saving = false; $('#save').disabled = false; }
 };
@@ -2320,7 +2458,9 @@ document.addEventListener('contextmenu', e => { if ($('#parents').hidden && !$('
 document.addEventListener('touchmove', e => { if ($('#parents').hidden && !$('#gate').open && !e.target.closest('#story-queue')) e.preventDefault(); }, { passive: false });
 
 // Read user media without decoding every sound into memory. Never discard a damaged recording.
+const unreadableAudio = new Set();
 async function checkMedia(items) {
+  unreadableAudio.clear();
   const damaged = new Set();
   let repaired = false;
   const checked = [];
@@ -2340,7 +2480,10 @@ async function checkMedia(items) {
       } catch {
         const audio = index === 0 && syncAdapter.recoverAudio(item);
         if (audio) { item = {...item,audio}; repaired = true; }
-        else damaged.add(item.name);
+        else {
+          damaged.add(item.name);
+          if (index===0) unreadableAudio.add(item.id);
+        }
       }
     }
     checked.push(item);
@@ -2368,7 +2511,7 @@ async function checkMedia(items) {
   applyThemePrefs();
   // Warm the play board without blocking the first paint.
   initialized = true; render(); setupOffline();
-  Promise.allSettled(activeItems().map(item => decodeSound(item)));
+  if (!boardMedia()) Promise.allSettled(activeItems().map(item => decodeSound(item)));
   if (storageOK) window.TinySoundsSync?.start(syncAdapter).catch(() => { $('#sync-status').textContent = 'Sync could not start. Your saved board still plays on this device.'; });
   else {
     $('#open-account').onclick = () => $('#account').showModal();

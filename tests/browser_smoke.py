@@ -89,6 +89,7 @@ def native(page, url):
     page.keyboard.type(result)
     assert page.input_value('#answer') == result
     page.tap('#gate-form .button')
+    page.click('#tab-settings')
     page.click('#open-account')
     assert page.is_hidden('#sync-login')
     page.click('#close-account')
@@ -120,8 +121,23 @@ def native(page, url):
     page.evaluate("""() => {
         const calls = [];
         window.micCalls = calls;
+        window.events = [];
+        window.Capacitor.Plugins.BoardMedia = {
+          play: async options => {
+            if (!atob(options.audio).length) throw Error("Empty preview");
+            events.push(options.audio===window.testAudio ? 'recording' : 'effect');
+          },
+          gain: async () => {},
+          halt: async () => {},
+          speak: async ({text}) => events.push(text),
+          saveBackup: async ({json}) => {
+            window.savedBoard=JSON.parse(json);
+            return {saved:true};
+          }
+        };
         window.Capacitor.Plugins.SoundRecorder = {
           start: async ({seconds}) => calls.push(seconds),
+          level: async () => ({db:-30}),
           stop: async () => ({audio:window.testAudio}),
           cancel: async () => {}
         };
@@ -131,25 +147,45 @@ def native(page, url):
     audio = io.BytesIO()
     with wave.open(audio, 'wb') as wav:
         wav.setparams((1, 2, 22050, 0, 'NONE', ''))
-        wav.writeframes(bytes(22050))
+        wav.writeframes(b'\x00\x10\x00\xf0' * 5512)
     page.evaluate("data=>window.testAudio=data", base64.b64encode(audio.getvalue()).decode())
+    page.click('#tab-settings')
+    assert page.is_disabled('#pref-spoken-labels')
+    page.click('#try-label')
+    assert page.evaluate("events.join() === 'Puppy,effect'")
+    page.check('#pref-tts-fallback')
+    page.select_option('#pref-spoken-labels','after')
+    page.click('#try-label')
+    assert page.evaluate("events.slice(-2).join() === 'effect,Puppy'")
+    page.select_option('#pref-spoken-labels','off')
     page.click('#add')
     page.fill('#name', 'Train')
     for picker in ['clip-file', 'photo-file', 'camera-file']:
         page.dispatch_event('#'+picker, 'cancel', {'bubbles': True})
         assert page.is_visible('#editor') and page.input_value('#name') == 'Train'
+    page.click('[aria-label="Music"].emoji-choice')
+    assert page.is_visible('#photo-preview .tile-symbol')
     page.click('#draw-icon summary')
     page.tap('#sketch')
     page.click('#use-sketch')
     page.wait_for_selector('#clear-photo')
     assert page.is_hidden('#icon-options')
+    assert page.is_visible('#color-options')
+    page.locator('.color-swatch').first.click()
+    assert page.is_visible('#photo-preview img.ink-layer')
     page.click('#clear-photo')
+    assert page.input_value('#emoji-input') == ''
     page.fill('#emoji-input', '🚂')
     for button in ['#record', '#record-extra', '#record-label-clip']:
         page.click(button)
         page.wait_for_selector(button+'.recording, '+button+'.recording-active')
+        assert page.is_visible('#record-meter')
         page.click(button)
         page.wait_for_selector('#save:enabled')
+        assert page.is_hidden('#record-meter')
+    page.click('#preview')
+    page.click('#preview-label-clip')
+    assert page.evaluate("events.slice(-2).join() === 'recording,recording'")
     assert page.evaluate('micCalls') == [15, 15, 5]
     assert page.evaluate('!!draft.audio && draftExtras.extraClips.length===1 && !!draftExtras.spokenLabel')
     page.check('#editor-active')
@@ -158,6 +194,12 @@ def native(page, url):
     page.wait_for_selector('#editor', state='hidden')
     assert page.evaluate("activeItems().length===12 && activeItems()[0].name==='Train' && board.some(i=>i.name==='Puppy' && !i.active)")
     page.click('#tab-settings')
+    page.click('#export-board')
+    page.get_by_text('Backup saved. Keep the file private.', exact=True).wait_for()
+    assert page.evaluate("savedBoard.items.find(i=>i.name==='Train').audio.dataUrl.startsWith('data:audio/wav')")
+    page.evaluate("window.Capacitor.Plugins.BoardMedia.saveBackup=async()=>({saved:false})")
+    page.click('#export-board')
+    page.get_by_text('Cancelled. No backup saved.', exact=True).wait_for()
     page.uncheck('#pref-gate')
     page.select_option('#pref-bedtime','5')
     assert page.evaluate('bedtimeEndsAt===0')
@@ -169,6 +211,17 @@ def native(page, url):
     page.reload()
     page.wait_for_selector('.sound-tile')
     assert page.evaluate("!gateSetting.checked && activeItems()[0].name==='Train'")
+    page.evaluate('''async () => {
+        enterParentMode();
+        const previous = board;
+        await document.querySelector('#shuffle').onclick();
+        if (board === previous) throw Error("Shuffle failed");
+        for (const tile of activeItems()) {
+            await playSound(tile,{skipLabels:true,forceMain:true,waitForEnd:true,maxSeconds:0.15});
+            if (document.querySelector('#notice').textContent.includes('Could not play')) throw Error(tile.name);
+        }
+    }''')
+    print('Device voice, label timing, recording playback, export, cancel and shuffle passed')
     print('Picker cancellation, icon creation, recording bridge, swap, quiet ending and gate persistence passed')
     print('Packaged UI, parental challenge, native bridge mock, backups panel and credits passed')
 

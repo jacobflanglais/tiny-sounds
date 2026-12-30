@@ -267,3 +267,57 @@ dialog[open] .dialog-heading h2{font-size:24px;line-height:1.2;margin:0}
 #editor .mini-label{color:var(--muted)}
 #photo-preview{color:#19332a}
 .night #editor input::placeholder{color:var(--muted);opacity:1}
+
+/* Translucency stays on floating controls. Content and form fields stay opaque. */
+#parents .settings-tabs,#gear:not(.holding),dialog[open] .dialog-heading{
+  box-shadow:inset 0 1px 0 #ffffff66,0 2px 8px #142c2012;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  @media (prefers-reduced-transparency:no-preference){
+    html:not(.high-contrast) #parents .settings-tabs,
+    html:not(.high-contrast):not(.bedtime) #gear:not(.holding),
+    html:not(.high-contrast) dialog[open] .dialog-heading{
+      background:color-mix(in srgb,var(--surface) 82%,transparent);
+      -webkit-backdrop-filter:blur(22px) saturate(155%);backdrop-filter:blur(22px) saturate(155%);
+    }
+    html:not(.high-contrast) #parents .settings-tabs{background:color-mix(in srgb,var(--soft) 80%,transparent)}
+  }
+}
+#parents .settings-tabs{border-radius:24px}
+#parents .settings-tabs button{border-radius:20px}
+#parents #backup-actions{display:flex;flex-wrap:wrap;gap:8px}
+#parents #backup-actions button{flex:1 1 145px;white-space:normal;margin:0;min-height:48px}
+#parents #backup-actions #open-account{flex-basis:100%;justify-content:center;font-size:14px}
+#parents #label-requirements{font-weight:600;color:var(--ink)}
+#parents #pref-spoken-labels{margin-top:12px}
+#parents .play-checkbox.compact{font-size:14px;min-height:44px;gap:12px;line-height:1.35}
+#parents .play-checkbox.compact input{flex:none;width:20px;height:20px}
+#parents #try-label{width:100%;margin-top:12px}
+#parents .erase-options{border-top:1px solid var(--line);margin-top:20px;padding-top:12px}
+.erase-options summary{padding:12px 0;cursor:pointer}
+#editor .photo-picker{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:12px}
+#editor .photo-actions{display:contents}
+#editor .photo-picker .photo-btn-row{display:flex;flex-wrap:wrap;gap:4px 12px;min-width:0}
+#editor .photo-picker .button{max-width:100%;white-space:normal;padding:10px 14px}
+#editor #photo-frame-controls{grid-column:1/-1;margin:0;width:100%;padding:12px;border-radius:16px;background:var(--soft)}
+#photo-frame-controls #photo-zoom{height:36px}
+#photo-frame-controls small{font-size:13px;color:var(--muted)}
+#photo-reset-frame{margin-left:auto}
+#editor #emoji-input{width:100%;text-align:left;padding:12px;font-size:16px}
+#editor .emoji-row{display:flex;flex-direction:column-reverse;gap:12px}
+#editor #emoji-picker{display:flex;flex:auto;width:100%;max-height:none;overflow:visible;border:0;background:none;padding:0;gap:8px}
+#editor .emoji-choice{color:var(--ink);background:var(--soft);font-size:23px;border-radius:14px}
+#editor .emoji-choice[aria-checked=true]{color:var(--paper);background:var(--ink)}
+#ink{min-width:64px;min-height:44px}
+img.ink-layer{mix-blend-mode:multiply}
+#editor #import-start{color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;font-weight:700;background:var(--surface);border:1px solid var(--muted)}
+#editor .take-tools .mini-label{color:var(--ink);flex-wrap:wrap}
+#record-meter{display:flex;align-items:center;flex:1 0 100%;gap:8px;font-weight:600;font-size:14px;min-height:32px}
+#record-meter meter{width:72px;max-width:40%;height:22px}
+#record-meter .mic-dot{display:block;width:12px;height:12px;border-radius:50%;background:#d53c30;box-shadow:0 0 0 4px #d53c301f}
+@media(prefers-reduced-motion:no-preference){#record-meter .mic-dot{animation:mic-live .65s ease-in-out infinite alternate}}
+@keyframes mic-live{to{box-shadow:0 0 0 7px #d53c3015;transform:scale(.8)}}
+#editor [data-playing],#parents #try-label[data-playing]{color:var(--paper);background:var(--ink);padding:10px 16px;border-radius:24px}
+.tile-symbol{display:block;width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#photo-preview .tile-symbol{font-size:44px}
+.sound-tile.has-photo img.ink-layer,.saved-preview img.ink-layer,.card-thumb img.ink-layer,#flash img.ink-layer{object-fit:contain}

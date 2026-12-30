@@ -29,6 +29,7 @@ final class TinySoundsController: CAPBridgeViewController {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(ParentGatePlugin())
         bridge?.registerPluginInstance(SoundRecorderPlugin())
+        bridge?.registerPluginInstance(BoardMediaPlugin())
     }
 }
 
@@ -243,7 +244,7 @@ private final class GrownUpViewController: UIViewController {
 public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SoundRecorderPlugin"
     public let jsName = "SoundRecorder"
-    public let pluginMethods = ["start", "stop", "cancel"].compactMap {
+    public let pluginMethods = ["start", "stop", "cancel", "level"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private let session = AVAudioSession.sharedInstance()
@@ -279,6 +280,7 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
                             AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
                         ]
                         let mic = try AVAudioRecorder(url: url, settings: settings)
+                        mic.isMeteringEnabled = true
                         self.recorder = mic
                         guard mic.record(forDuration: call.getInt("seconds") == 5 ? 5 : 15) else {
                             self.clear()
@@ -292,6 +294,13 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
             }
+        }
+    }
+
+    @objc func level(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.recorder?.updateMeters()
+            call.resolve(["db": Double(self.recorder?.averagePower(forChannel: 0) ?? -160)])
         }
     }
 
@@ -327,5 +336,156 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin {
             try? session.setCategory(category, mode: mode, options: options)
             previous = nil
         }
+    }
+}
+
+// Own playback on the same side of the WebView as microphone capture.
+@objc(BoardMediaPlugin)
+public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate, UIDocumentPickerDelegate, @unchecked Sendable {
+    public let identifier = "BoardMediaPlugin"
+    public let jsName = "BoardMedia"
+    public let pluginMethods = ["play", "halt", "gain", "speak", "saveBackup"].compactMap {
+        CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
+    }
+
+    private struct Track {
+        let player: AVAudioPlayer
+        let call: CAPPluginCall
+        let end: TimeInterval
+        let fade: TimeInterval
+        let level: Double
+    }
+    private var tracks: [String: Track] = [:]
+    private var timer: Timer?
+    private var ceiling = 0.65
+    private let voice = AVSpeechSynthesizer()
+    private var speech: (AVSpeechUtterance, CAPPluginCall)?
+    private var exporting: (URL, CAPPluginCall)?
+
+    private func activate() throws {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback { try session.setCategory(.playback, mode: .default) }
+        try session.setActive(true)
+    }
+
+    private func finish(_ id: String) {
+        guard let track = tracks.removeValue(forKey: id) else { return }
+        track.player.stop()
+        track.call.resolve()
+        if tracks.isEmpty { timer?.invalidate(); timer = nil }
+    }
+
+    private func refresh() {
+        let limit = ceiling / Double(max(1, tracks.count))
+        for (id, track) in tracks {
+            let left = track.end - track.player.currentTime
+            if left <= 0 || !track.player.isPlaying { finish(id); continue }
+            track.player.volume = Float(min(1, track.level) * limit * min(1, left / track.fade))
+        }
+    }
+
+    @objc func gain(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.ceiling = min(0.85, max(0, call.getDouble("gain") ?? 0.65))
+            self.refresh()
+            call.resolve()
+        }
+    }
+
+    @objc func play(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [self] in
+            guard let id = call.getString("id"), let encoded = call.getString("audio"),
+                  let data = Data(base64Encoded: encoded) else { call.reject("Missing audio"); return }
+            do {
+                try self.activate()
+                let player = try AVAudioPlayer(data: data)
+                let start = max(0, min(0.95, call.getDouble("start") ?? 0)) * player.duration
+                let end = min(player.duration * (call.getDouble("end") ?? 1), start + (call.getDouble("limit") ?? 15))
+                guard end > start else { call.reject("Empty clip"); return }
+                self.ceiling = min(0.85, max(0, call.getDouble("gain") ?? 0.65))
+                player.currentTime = start
+                player.volume = 0
+                guard player.play() else { call.reject("Playback unavailable"); return }
+                self.tracks[id] = Track(player: player, call: call, end: end,
+                    fade: min((end - start) / 2, call.getBool("calm") == true ? 1.2 : 0.5),
+                    level: call.getDouble("volume") ?? 1)
+                self.refresh()
+                if self.timer == nil && !self.tracks.isEmpty {
+                    let timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in self?.refresh() }
+                    self.timer = timer
+                    RunLoop.main.add(timer, forMode: .common)
+                }
+            } catch { call.reject("Cannot open audio") }
+        }
+    }
+
+    @objc func halt(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let id = call.getString("id") { self.finish(id) }
+            else {
+                for key in Array(self.tracks.keys) { self.finish(key) }
+                self.stopSpeech()
+            }
+            call.resolve()
+        }
+    }
+
+    private func stopSpeech() {
+        let pending = speech
+        speech = nil
+        voice.stopSpeaking(at: .immediate)
+        pending?.1.resolve()
+    }
+
+    @objc func speak(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.stopSpeech()
+            guard let text = call.getString("text"), let english = AVSpeechSynthesisVoice(language: "en-US")
+            else { call.reject("English voice unavailable"); return }
+            do { try self.activate() } catch { call.reject("Speech unavailable"); return }
+            let phrase = AVSpeechUtterance(string: text)
+            phrase.voice = english
+            phrase.volume = Float(call.getDouble("gain") ?? 0.65)
+            phrase.rate = 0.46
+            self.voice.delegate = self
+            self.speech = (phrase, call)
+            self.voice.speak(phrase)
+        }
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        if speech?.0 === utterance { speech?.1.resolve(); speech = nil }
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        if speech?.0 === utterance { speech?.1.resolve(); speech = nil }
+    }
+
+    @objc func saveBackup(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.exporting == nil, let host = self.bridge?.viewController,
+                  host.presentedViewController == nil, let contents = call.getString("json")
+            else { call.reject("Close other dialogs and retry."); return }
+            let filename = "Tiny Sounds \(Int(Date().timeIntervalSince1970)).json"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+            do {
+                try Data(contents.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+                self.exporting = (url, call)
+                let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+                picker.delegate = self
+                host.present(picker, animated: true)
+            } catch { call.reject("Could not prepare the backup. Check free storage.") }
+        }
+    }
+
+    private func completeExport(_ saved: Bool) {
+        guard let (url, call) = exporting else { return }
+        exporting = nil
+        try? FileManager.default.removeItem(at: url)
+        call.resolve(["saved": saved])
+    }
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { completeExport(false) }
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        completeExport(!urls.isEmpty)
     }
 }

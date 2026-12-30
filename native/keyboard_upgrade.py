@@ -1,4 +1,4 @@
-"""One-time upgrade for v27 exports. Run from the repo or the packaged Python app."""
+"""One-time upgrade for v27 and v28 exports. Run from the repo or the packaged Python app."""
 from hashlib import sha256
 from pathlib import Path
 import runpy
@@ -10,6 +10,7 @@ from zipfile import ZipFile
 ORIGINAL = '738b9b96bb71d34d80cd8c1183cf7f8f6f2e789c64e46fb5fe6777a35ae12dfd'
 V273 = '6738098dac834c7e5e2f2d338088d20f60c59ae049b032689aefb051cecc47ad'
 V274 = '836f8f6b76cd3fce1c94802b086f8d27b6e450675023994a7205f4d3253a4a6d'
+V28 = '5e4e6ab3ab9009cb06d4e1d81b390d4062c9d1139445882aa6cb32b51e4d7dd8'
 
 
 def upgrade(folder, source):
@@ -20,13 +21,13 @@ def upgrade(folder, source):
     scene = project / 'App/SceneDelegate.swift'
     old = scene.read_bytes()
     new = (source / 'ios/App/App/SceneDelegate.swift').read_bytes()
-    if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273, V274)):
+    if scene.is_symlink() or (old != new and sha256(old).hexdigest() not in (ORIGINAL, V273, V274, V28)):
         raise SystemExit('SceneDelegate.swift has local edits. No files changed.')
     # The original auto-updater only manages web content. Reuse it unchanged.
     install = runpy.run_path(str(source / 'TinySounds.py'))['install']
     project = install(project)
     if old != new:
-        name = {V274: 'SceneDelegate.v27.4.swift', V273: 'SceneDelegate.v27.3.swift'}.get(sha256(old).hexdigest(), 'SceneDelegate.before-keyboard.swift')
+        name = {V28: 'SceneDelegate.v28.swift', V274: 'SceneDelegate.v27.4.swift', V273: 'SceneDelegate.v27.3.swift'}.get(sha256(old).hexdigest(), 'SceneDelegate.before-keyboard.swift')
         backup = project / '.tiny-sounds' / name
         if not backup.exists():
             backup.write_bytes(old)
