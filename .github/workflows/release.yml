@@ -1,0 +1,59 @@
+name: Tiny Sounds release checks
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', '*.js', '*.html', '*.css', 'tests/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node --test && python3 tests/xcode_sync.py
+      - run: npm --prefix native ci && npm --prefix native run sync
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/tools"
+          ln -s "$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')" "$RUNNER_TEMP/tools/chromium"
+          export PATH="$RUNNER_TEMP/tools:$PATH"
+          python3 tests/browser_smoke.py
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm --prefix native ci && npm --prefix native run sync
+      - run: |
+          set -eo pipefail
+          cd native/ios/App
+          cp ../../../tests/ios-voice.js App/public/voice-test.js
+          sed -i '' 's|</head>|<script src="./voice-test.js" defer></script></head>|' App/public/index.html
+          ID=$(xcrun simctl list devices available | awk '/${{ matrix.device }}/ && !found && match($0, /[A-F0-9-]{36}/) {print substr($0,RSTART,RLENGTH); found=1}')
+          xcrun simctl boot "$ID"
+          BUNDLE=com.jacobflanglais.tinyvoice33qa
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/testbuild" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -30
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" "$RUNNER_TEMP/testbuild/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$ID" "$BUNDLE"
+          REPORT="$(xcrun simctl get_app_container "$ID" "$BUNDLE" data)/Library/Caches/voice33.json"
+          for i in {1..120}; do if test -s "$REPORT"; then break; fi; sleep 1; done
+          cat "$REPORT"
+          grep -q '"ok":true' "$REPORT"
