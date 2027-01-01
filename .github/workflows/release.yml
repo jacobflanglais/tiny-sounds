@@ -17,8 +17,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --test && python3 tests/xcode_sync.py
+      - run: node --test
       - run: npm --prefix native ci && npm --prefix native run sync
+      - run: python3 tests/xcode_sync.py
       - run: |
           pip install playwright
           python -m playwright install --with-deps chromium
