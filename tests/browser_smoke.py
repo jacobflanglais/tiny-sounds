@@ -60,7 +60,7 @@ def voice_feedback(page, url):
         }}};
     }""")
     tile.tap()
-    page.wait_for_selector('.voice-on[style*="--voice-level: 0.563"]', timeout=3000)
+    page.wait_for_selector('.voice-on[style*="--voice-level: 0.358"]', timeout=3000)
     page.emulate_media(reduced_motion='reduce')
     page.wait_for_selector('.voice-on', state='detached')
     assert tile.get_attribute('aria-pressed') == 'true'

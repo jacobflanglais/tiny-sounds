@@ -430,7 +430,8 @@ function meterGlow(){
     if(entry.nativeId)native.push(entry);
     let amplitude=entry.amplitude || 0;
     if(entry.gain)amplitude=webLevel(entry);
-    const strength=Math.min(1,amplitude*6);
+    // Compress the full meter range so loud passages still show changes.
+    const strength=Math.log10(1+9*Math.min(1,amplitude));
     entry.glow=Math.max(strength,(entry.glow||0)*.78);
     levels.set(entry.tileId,Math.max(entry.glow,levels.get(entry.tileId)||0));
   }
