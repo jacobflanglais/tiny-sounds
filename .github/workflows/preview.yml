@@ -1,0 +1,20 @@
+name: Play preview
+on:
+  push:
+    branches: [main]
+    paths: ['preview/**', '.github/workflows/preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps webkit chromium
+      - run: ENGINE=webkit python -u preview/test_preview.py
+      - run: python -u preview/test_preview.py
