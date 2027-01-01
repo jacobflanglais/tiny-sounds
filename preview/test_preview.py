@@ -47,6 +47,7 @@ with sync_playwright() as pw:
         wait("tracks.size>0")
     visit('garden')
     assert p.locator('.sprout').count()==6
+    assert p.evaluate("getComputedStyle(document.querySelector('.sprout')).left!=='auto' ")
     tap('voices')
     for v in ['theo','willow']:
         tap('sample:'+v)
@@ -68,6 +69,7 @@ with sync_playwright() as pw:
     tap('replay')
     wait('tracks.size>0')
     visit('bed')
+    assert p.evaluate("getComputedStyle(document.querySelector('.scene'),'::after').opacity==='0'")
     for animal in p.evaluate('friends'):
         tap('animal:'+animal)
     assert p.locator('.found').count()==6

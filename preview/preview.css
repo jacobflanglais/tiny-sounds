@@ -826,7 +826,7 @@ body:has(dialog[open]) {
   position: absolute;
   inset: 0;
   background: #0d163f;
-  opacity: var(--dusk);
+  opacity: var(--dusk, 0);
 }
 dialog .panel {
   padding: 13px;
