@@ -1,0 +1,45 @@
+# Tiny Sounds · discovery roadmap
+
+[Open the interactive preview](https://jacobflanglais.github.io/tiny-sounds/preview/) in Safari or Chrome. This is a separate experiment for a grown-up to try with a child. The v33 app, parental gate, accounts and family boards are unchanged. The preview contains no live sign-in, analytics or server audio uploads. Its session roles are examples. A refresh clears recordings and requests. Settings and flowers stay in that browser.
+
+## What to test first
+
+1. Let the child explore the farm without coaching. Observe which objects they try, whether they notice that an animal responded and whether they return to a favorite. Six discoveries are optional.
+2. A grown-up can open the microphone icon to compare Willow and Theo on the same line. Try a word, a playful prompt and a bedtime phrase. Test the preferred narrator against a family take. Check intelligibility, tone and volume on the phone speaker. The generated voices are style experiments from Sound. Before commercial distribution, choose the production voice and confirm its licensing and disclosure requirements.
+3. Try Activities → Find a Friend with sound and name prompts. Try Copy the Pattern twice. Check whether the child understands whose turn it is. Look for a helpful hint after two misses.
+4. Compare illustrated and emoji tiles in Sound Board. Rotate the phone, try larger text and check that stopping a sound stays easy.
+5. Explore the optional activities separately. In Family, choose two different roles and record a short greeting for each before trying Who’s That? Use a test phrase and avoid identifying details. Try an Echo and a request. Check that an adult can decline microphone use without losing free play.
+6. In Settings choose Save my feedback. Share the downloaded notes with the test device, the activity that felt easiest and the first confusing moment. The preview never submits this file.
+
+## Flexible release order
+
+Resolve privacy, data loss, crashes, microphone failures and playback regressions before features. Move the displaced feature to the next milestone and reconsider everything after it. Keep new activities optional. No streaks, timers that pressure the child, or lost progress for missing days.
+
+| Milestone | Proposed scope | Evidence to advance |
+| --- | --- | --- |
+| v34 | Voice and reliability | Test one bundled narrator with family overrides, unified spoken guidance, quiet-take detection, normalization, audio interruption and headphone recovery. Confirm on a real phone after capture and while offline. |
+| v35 | Navigation and illustrations | Test five adult destinations, bottom tabs on phones and a persistent sidebar on wide displays. Group Board and Sounds in Play. Retain the production parental gate. Keep translucent surfaces away from child targets. |
+| v36 | Learning | Consolidate Find and Name, demonstrate pattern turns, add imitation to First Words and make encouragement optional. Start with the existing adaptive difficulty. Compare voluntary retries with and without the Garden. |
+| v37 | Sound Safari | Ship one farm only if testing shows unprompted discovery and repeat interest. Treat the farm as the first new game candidate, ahead of extra worlds or a large rewards system. |
+| v38 | Family | Require server-enforced authorship, revocation and recovery before expanding access. Then test collections, requests, family narration, Echo and Who’s That? |
+| v39 | Quiet play | Test Goodnight Friends with personalized endings, soft fades and no reward prompts. Evaluate longer branching stories and the music mixer separately. |
+| v40 | Release readiness | Accessibility, offline capacity, cross-device sync, safe volume, privacy review, parental controls and external beta readiness. |
+
+Keep core play, family access, accessibility and reliability fixes free. Consider optional new worlds, story collections or instrument packs only after observing demand. Keep purchases behind the adult gate.
+
+## Voice production
+
+Start with one provider. Render reusable labels and prompts in batches before shipping, normalize and trim them together and bundle them with the app. Playback then incurs no API calls. Keep API credentials out of web and native packages. Evaluate OpenAI and ElevenLabs using the same approved script and playback levels. A family recording takes precedence, then a bundled voice, then an optional device fallback. Never send child audio to a narrator service. Confirm pricing and license terms before purchasing or shipping.
+
+## Family release gate
+
+The [ownership proposal](supabase/proposals/contributor-ownership.sql) is deliberately outside automatic migrations. Current shared clients still submit a complete board. Do not deploy this trigger on its own.
+
+- Resolve pre-existing recordings with the owner. The historical board lacks authoritative creator IDs. Treat unassigned sounds as owner-managed until verified.
+- Load the current member’s editable IDs on every board switch and reconnect. Make protected entries read-only, including reorder, replace, conflict resolution and bulk restore. Permit new contributions without displacing another tile or changing shared settings.
+- Verify owner moderation, membership removal and a stale device reconnecting in separate authenticated sessions. Confirm storage policies protect the actual referenced media and clean unused assets safely. Keep per-child activity private.
+- Run the isolated SQL checks by copying both proposal files into a temporary directory, installing the development dependency @electric-sql/pglite@0.6.4 there and running node test-ownership.mjs. The fixture exercises PostgreSQL triggers independently of live auth and storage.
+
+## Test coverage
+
+The release workflow builds the existing native app and exercises playback with a changing test signal and simulated ring input on iPhone and iPad. The preview workflow exercises the separate web prototype in WebKit and Chromium. Only Chromium injects a test microphone. Hardware mic quality, interruptions, Bluetooth, real family sessions and real-device behavior require separate validation.

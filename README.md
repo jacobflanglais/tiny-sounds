@@ -1,5 +1,7 @@
 # Tiny Sounds
 
+[Try the discovery preview](https://jacobflanglais.github.io/tiny-sounds/preview/) · [Testing guide and roadmap](ROADMAP.md)
+
 A private offline soundboard for little hands, built with vanilla HTML, CSS, and JavaScript. No build step. Optional private device sync uses sign-in.
 
 ## Play
