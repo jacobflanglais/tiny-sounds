@@ -28,7 +28,7 @@ main{min-width:0}details{border:1px solid var(--line);border-radius:15px;padding
 <div id="menu"><select id="jump" aria-label="Jump to section"></select></div>
 <details id="session"><summary>Test details &amp; overall feedback</summary>
 <div class="fields">
-<label>App version<input id="build" value="32"></label><label>Test date<input type="date" id="date"></label>
+<label>App version<input id="build" value="33"></label><label>Test date<input type="date" id="date"></label>
 <label>Device and test method<input id="device" placeholder="e.g. iPhone via Mirroring"></label><label>iOS version<input id="ios" placeholder="e.g. 18.5"></label>
 <label class="full">Overall notes<textarea id="general" rows="3" placeholder="What stood out? What should change first?"></textarea></label></div>
 <p class="hint">Set the build and device before testing. Each new result keeps these details. Older untagged results stay unassigned. Results stay in this browser. Save a backup before switching devices or clearing browser data. Leave out names and private recordings.</p>
@@ -234,6 +234,13 @@ No sound seems frightening or unpleasant.
 Familiar voices or faces are recognized.
 They engage with a learning activity.
 They choose to return to the app.`);
+group('Voice Glow & Voice Ring','Use a long recording with pauses. Try Classic and a colorful theme, then repeat in dark mode.',`
+Voice Glow follows loud and quiet moments without moving the tile.
+The playing outline stays visible until playback ends or I tap again.
+The glow and recording ring both match the board theme.
+Voice Ring follows my voice for main sounds, variations and spoken names.
+Stopping or canceling recording clears the ring.
+Reduce Motion, Calm, high contrast and Bedtime keep feedback still.`);
 const $=id=>document.getElementById(id);
 const key='tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
 const metadata=['build','date','device','ios','general'];

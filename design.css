@@ -390,3 +390,43 @@ html.night[data-theme]:not([data-theme=classic]):not(.bedtime) .sound-tile:not(.
 #merge-items input{width:21px;height:21px;vertical-align:middle;margin-right:8px;accent-color:#30775a}
 #sync-undo button{margin-bottom:8px;white-space:normal}
 #sync-status{scroll-margin-top:80px}
+
+/* Voice Glow and Voice Ring share the live board tint, including Classic. */
+:root{
+  --voice-tone:var(--tint,#90a67a);
+  --voice-deep:color-mix(in srgb,var(--voice-tone) 43%,#102124);
+  --voice-light:color-mix(in srgb,var(--voice-tone) 54%,white);
+  --voice-edge:var(--voice-deep);
+}
+:root.night{--voice-edge:var(--voice-light)}
+.voice-glow{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2}
+.sound-tile.is-playing .voice-glow{box-shadow:inset 0 0 0 3px var(--voice-edge)}
+.sound-tile.voice-on .voice-glow::before{
+  content:"";position:absolute;inset:3px;border-radius:inherit;
+  box-shadow:inset 0 0 9px 3px var(--voice-light),inset 0 0 26px 10px var(--voice-tone);
+  opacity:var(--voice-level,.16);transition:opacity 75ms linear
+}
+.sound-tile .play-indicator{background:var(--voice-deep)}
+.sound-tile .play-indicator i{background:white;animation:none;height:6px}
+.sound-tile .play-indicator i:nth-child(2){height:10px}
+#editor :is(.recording,.recording-active){
+  position:relative;overflow:visible;border-radius:100px;
+  background:var(--voice-deep)!important;color:white!important;
+  outline:2px solid var(--voice-edge);outline-offset:2px
+}
+#editor :is(.recording,.recording-active):focus-visible{outline:3px solid var(--focus);outline-offset:6px}
+.voice-ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;fill:none;stroke:var(--voice-edge);stroke-width:1.7}
+.voice-ring path:nth-child(2){stroke:var(--voice-tone);stroke-width:2.4}
+.voice-ring path:last-child{stroke:var(--voice-tone);opacity:.52}
+#editor #mic-wave i{background:var(--voice-edge)}
+#editor .recording .record-dot,#editor #record-meter .mic-dot{animation:none}
+:is(.calm-mode,.bedtime,.high-contrast) :is(.voice-ring,#mic-wave){display:none}
+:is(.calm-mode,.bedtime,.high-contrast) .voice-glow::before{display:none}
+.bedtime .is-playing .voice-glow{box-shadow:inset 0 0 0 2px #a9c1ce}
+.high-contrast .is-playing .voice-glow{box-shadow:none}
+@media(prefers-reduced-motion:reduce),(prefers-contrast:more),(forced-colors:active){
+  .voice-ring,#editor #mic-wave,.voice-glow::before{display:none}
+}
+@media(prefers-contrast:more),(forced-colors:active){
+  .sound-tile.is-playing{outline:4px solid currentColor;outline-offset:-6px}
+}

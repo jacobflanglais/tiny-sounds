@@ -1,4 +1,4 @@
-// v32 · Keep only the generic checklist available during Airplane Mode tests.
+// v33 · Keep only the generic checklist available during Airplane Mode tests.
 const start = self.registration.scope;
 const cacheName = 'tiny-checklist-' + start;
 self.addEventListener('install', event => event.waitUntil((async () => {

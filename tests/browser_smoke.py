@@ -23,6 +23,58 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
 
+def voice_feedback(page, url):
+    page.goto(url)
+    tile = page.locator('.sound-tile').first
+    tile.wait_for()
+    page.evaluate('prefs.fullScreenFlash=false')
+    rect = tile.bounding_box()
+    tile.tap()
+    page.wait_for_selector('.voice-on')
+    assert tile.evaluate("""async tile=>{
+        const levels=new Set();
+        for(let n=0;n<20;n++){
+            const v=Number(tile.style.getPropertyValue('--voice-level'));
+            if(v>.16) levels.add(v);
+            if(levels.size>1) return true;
+            await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        return false;
+    }""")
+    colors = tile.evaluate("""tile => ['classic','farm','ocean','dino','road','family'].map(theme=>{
+        document.documentElement.dataset.theme=theme;
+        return getComputedStyle(tile.querySelector('.voice-glow'),'::before').boxShadow;
+    })""")
+    assert 'none' not in colors and len(set(colors)) >= 5
+    assert rect == tile.bounding_box()
+    tile.tap()
+    assert page.is_hidden('.voice-on')
+
+    # Simulate iOS playback while keeping the same tile active through preference changes.
+    page.evaluate("""()=>{
+        window.localEdition=true;
+        window.Capacitor={Plugins:{BoardMedia:{
+            play:({id})=>new Promise(done=>{window.track=id;window.finish=done}),
+            levels:async()=>({levels:{[window.track]:0.08}}),
+            halt:async()=>window.finish()
+        }}};
+    }""")
+    tile.tap()
+    page.wait_for_selector('.voice-on[style*="--voice-level: 0.563"]', timeout=3000)
+    page.emulate_media(reduced_motion='reduce')
+    page.wait_for_selector('.voice-on', state='detached')
+    assert tile.get_attribute('aria-pressed') == 'true'
+    page.emulate_media(reduced_motion='no-preference')
+    page.wait_for_selector('.voice-on')
+    for condition in ['prefs.calmMode=true','prefs.highContrast=true',"findMode='bedtime'",'prefs.tapFeedback=false']:
+        page.evaluate("()=>{"+condition+";updatePlayingClasses()}")
+        assert page.is_hidden('.voice-on') and tile.get_attribute('aria-pressed') == 'true'
+        page.evaluate("()=>{prefs.calmMode=prefs.highContrast=false;findMode=null;prefs.tapFeedback=true;updatePlayingClasses()}")
+    tile.tap()
+    page.wait_for_selector('.is-playing', state='detached')
+    print('Live Web Audio, theme changes, mock iOS levels, still modes and tap to stop passed')
+
+
 def check(page, url, site):
     # Install v21 in a separate tab. Its initial controller change can reload
     # the document while the next step is saving preferences.
@@ -336,9 +388,12 @@ def native(page, url):
         page.click(button)
         page.wait_for_selector(button+'.recording, '+button+'.recording-active')
         assert page.is_visible('#record-meter')
+        page.wait_for_selector(button+' .voice-ring path[d]')
+        assert page.locator('.voice-ring').count() == 1
         page.click(button)
         page.wait_for_selector('#save:enabled')
         assert page.is_hidden('#record-meter')
+        assert page.locator('.voice-ring').count() == 0
     page.click('#preview')
     page.wait_for_selector('#preview:not([data-playing])')
     page.click('#preview-label-clip')
@@ -423,7 +478,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     base = f'http://127.0.0.1:{server.server_port}'
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
-    for test, args in [(check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
+    for test, args in [(voice_feedback, (base+'/local/',)), (check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
         context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
         tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))

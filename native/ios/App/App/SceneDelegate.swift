@@ -394,7 +394,7 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin, @unchecked 
 public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate, UIDocumentPickerDelegate, @unchecked Sendable {
     public let identifier = "BoardMediaPlugin"
     public let jsName = "BoardMedia"
-    public let pluginMethods = ["play", "halt", "gain", "speak", "saveBackup"].compactMap {
+    public let pluginMethods = ["play", "halt", "gain", "levels", "speak", "saveBackup"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -434,6 +434,20 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
         }
     }
 
+    // Return one amplitude per playing clip, on the same queue as play and halt.
+    @objc func levels(_ call: CAPPluginCall) {
+        audioQueue.async {
+            var levels: [String: Double] = [:]
+            for (id, track) in self.tracks where track.player.isPlaying {
+                let player = track.player
+                player.updateMeters()
+                let db = (0..<player.numberOfChannels).map { player.averagePower(forChannel: $0) }.max() ?? -160
+                levels[id] = pow(10.0, Double(db) / 20)
+            }
+            call.resolve(["levels": levels])
+        }
+    }
+
     @objc func gain(_ call: CAPPluginCall) {
         audioQueue.async {
             self.ceiling = min(0.85, max(0, call.getDouble("gain") ?? 0.65))
@@ -453,6 +467,7 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
                 let end = min(player.duration * (call.getDouble("end") ?? 1), start + (call.getDouble("limit") ?? 15))
                 guard end > start else { call.reject("Empty clip"); return }
                 self.ceiling = min(0.85, max(0, call.getDouble("gain") ?? 0.65))
+                player.isMeteringEnabled = true
                 player.currentTime = start
                 player.volume = 0
                 guard player.play() else { call.reject("Playback unavailable"); return }

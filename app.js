@@ -191,6 +191,7 @@ function applyThemePrefs() {
   $('#appearance').disabled = Boolean(prefs.highContrast);
   document.documentElement.classList.toggle('high-contrast', Boolean(prefs.highContrast));
   document.documentElement.classList.toggle('calm-mode', Boolean(prefs.calmMode));
+  updatePlayingClasses();
 }
 function extrasFor(itemOrId) {
   const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
@@ -403,12 +404,62 @@ function isTilePlaying(tileId) {
   for (const entry of activeSources) if (entry.tileId === tileId) return true;
   return false;
 }
+// One short-lived meter loop for all audible tiles. No microphone access here.
+const stillFeedback=matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active)');
+const quietFeedback=()=>stillFeedback.matches || prefs.highContrast || prefs.calmMode || findMode==='bedtime';
+let glowTimer, readingLevels=false;
+function webLevel(entry) {
+  if(!entry.analyser){
+    const analyser=entry.gain.context.createAnalyser();
+    analyser.fftSize=1024;
+    entry.samples=new Float32Array(analyser.fftSize);
+    entry.gain.connect(analyser); // Side branch only. The original output stays connected.
+    entry.analyser=analyser;
+  }
+  entry.analyser.getFloatTimeDomainData(entry.samples);
+  let sum=0;
+  for(const x of entry.samples)sum+=x*x;
+  return Math.sqrt(sum/entry.samples.length);
+}
+function meterGlow(){
+  glowTimer=null;
+  if(document.hidden || !prefs.tapFeedback || quietFeedback() || !$('#parents').hidden)return;
+  const levels=new Map(), native=[];
+  for(const entry of activeSources){
+    if(!entry.tileId || entry.tileId==='preview')continue;
+    if(entry.nativeId)native.push(entry);
+    let amplitude=entry.amplitude || 0;
+    if(entry.gain)amplitude=webLevel(entry);
+    const strength=Math.min(1,amplitude*6);
+    entry.glow=Math.max(strength,(entry.glow||0)*.78);
+    levels.set(entry.tileId,Math.max(entry.glow,levels.get(entry.tileId)||0));
+  }
+  if(!levels.size)return;
+  const media=boardMedia();
+  if(native.length && media?.levels && !readingLevels){
+    readingLevels=true;
+    media.levels().then(({levels})=>{
+      for(const entry of native)entry.amplitude=levels[entry.nativeId] || 0;
+    }).catch(()=>{}).finally(()=>{readingLevels=false;});
+  }
+  for(const tile of document.querySelectorAll('.sound-tile.is-playing')){
+    const value=levels.get(tile.dataset.id) || 0;
+    tile.style.setProperty('--voice-level',(.16+.84*value).toFixed(3));
+  }
+  glowTimer=setTimeout(meterGlow,50);
+}
+stillFeedback.addEventListener('change',updatePlayingClasses);
 function updatePlayingClasses() {
+  clearTimeout(glowTimer);
+  const glow=prefs.tapFeedback && !quietFeedback() && $('#parents').hidden;
   document.querySelectorAll('.sound-tile[data-id]').forEach(tile => {
     const playing = isTilePlaying(tile.dataset.id);
     tile.classList.toggle('is-playing', playing);
+    tile.classList.toggle('voice-on',playing && glow);
+    if(!playing || !glow)tile.style.removeProperty('--voice-level');
     tile.setAttribute('aria-pressed', String(playing));
   });
+  if(glow && activeSources.size)glowTimer=setTimeout(meterGlow,0);
 }
 function stopEntry(entry) {
   if (!activeSources.has(entry)) return;
@@ -809,20 +860,6 @@ function layoutGrid(grid,count) {
   grid.style.setProperty('--rows',rows);
   grid.style.gridTemplateColumns = 'repeat(12,minmax(0,1fr))';
   return index => 12 / (index < (rows-1)*columns ? columns : count-(rows-1)*columns);
-}
-function animateTileTap(tile, event) {
-  if (findMode==='bedtime' || !prefs.tapFeedback || !tile || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  tile.classList.remove('just-tapped');
-  void tile.offsetWidth;
-  tile.classList.add('just-tapped');
-  const ring = document.createElement('span');
-  ring.className = 'tap-ring';
-  const rect = tile.getBoundingClientRect();
-  const x = event && typeof event.clientX === 'number' && event.clientX > 0 ? event.clientX - rect.left : rect.width / 2;
-  const y = event && typeof event.clientY === 'number' && event.clientY > 0 ? event.clientY - rect.top : rect.height / 2;
-  ring.style.left = `${x}px`; ring.style.top = `${y}px`;
-  tile.append(ring);
-  ring.addEventListener('animationend', () => ring.remove(), { once: true });
 }
 function flash(item, url) {
   if (!prefs.fullScreenFlash || prefs.calmMode || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1237,6 +1274,7 @@ $('#new-player').onsubmit=e=>{
 };
 $('#theme').onchange=async e=>{
   prefs.theme=e.target.value;
+  document.documentElement.dataset.theme=prefs.theme;
   if(await persistProfile()) playerControls();
 };
 function render() {
@@ -1253,13 +1291,14 @@ function render() {
     tile.type = 'button'; tile.className = 'sound-tile' + (url ? ' has-photo' : '');
     tile.dataset.id = item.id;
     tile.style.gridColumn = 'span ' + span(index);
-    tile.dataset.motion = TinyLibrary.byKey.get(item.catalogKey)?.category || TinyLibrary.bonusByKey.get(savedBonusKey(item))?.category || 'Other';
     tile.style.setProperty('--tile-color', color);
     tile.setAttribute('aria-label', `Play ${item.name}`);
     tile.setAttribute('aria-pressed', String(isTilePlaying(item.id)));
     const content = document.createElement('span'); content.className = 'tile-content'; content.append(visual(item, url));
     const name = document.createElement('span'); name.className = 'tile-name'; name.textContent = item.name; content.append(name);
     tile.append(content);
+    const glow=document.createElement('span');
+    glow.className='voice-glow'; glow.setAttribute('aria-hidden','true');tile.append(glow);
     const indicator = document.createElement('span'); indicator.className = 'play-indicator'; indicator.setAttribute('aria-hidden', 'true');
     indicator.innerHTML = '<i></i><i></i><i></i>'; tile.append(indicator);
     const extrasCount = (extrasFor(item).extraClips || []).filter(c => c?.audio instanceof Blob).length;
@@ -1273,7 +1312,6 @@ function render() {
     }
     const triggerTap = (event) => {
       if (haptic.checked && !prefs.calmMode && findMode!=='bedtime') navigator.vibrate?.(12);
-      animateTileTap(tile, event);
       if (findMode) { handleFindTap(item, tile, url); return; }
       if (storyMode) { handleStoryTap(item); return; }
       const wasPlaying = prefs.tapAgainToStop && isTilePlaying(item.id);
@@ -1310,6 +1348,7 @@ function render() {
   $('#active-tab-count').textContent = active.length;
   $('#add').disabled = !storageOK || customItems().length >= MAX_CUSTOM; $('#add').title = customItems().length >= MAX_CUSTOM ? 'Your 25 custom sound spaces are full. Remove a recording to add another.' : '';
   renderSavedCollections(); showSettingsTab(settingsTab);
+  updatePlayingClasses();
   const keep = new Set(active.map(item => item.id)); keep.add('preview');
   for (const key of buffers.keys()) { if (!keep.has(key.split(':')[0])) buffers.delete(key); }
 }
@@ -2434,7 +2473,47 @@ let micSource;
 function releaseMicrophone() {
   micSource?.disconnect(); micSource=null;
   if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; }
+// Wrap the current recording control without moving any of its hit area.
+function voiceRing(button){
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');
+  svg.classList.add('voice-ring');
+  svg.setAttribute('aria-hidden','true');
+  const lines=Array.from({length:3},()=>svg.appendChild(document.createElementNS(ns,'path')));
+  button.append(svg);
+  let level=0;
+  function draw(strength){
+    if(!svg.isConnected || quietFeedback())return;
+    level=Math.max(strength,level*.76);
+    const w=button.clientWidth,h=button.clientHeight,mid=w/2,r=h/2,span=Math.max(0,mid-r);
+    const phase=performance.now()*.004;
+    // Sample the two semicircles and the long sides of the pill at even intervals.
+    const length=2*Math.PI*r+4*span;
+    lines.forEach((path,i)=>{
+      let d='';
+      for(let k=0;k<96;k++){
+        const a=k*Math.PI/48, s=k*length/96;
+        const pad=1.5+i*1.7+level*(3+1.6*Math.sin(3*a+phase+i)+1.4*Math.cos(5*a-phase-i));
+        let x,y;
+        if(s<2*span){x=r+s;y=-pad;}
+        else if(s<2*span+Math.PI*r){
+          const angle=(s-2*span)/r;
+          x=w-r+(r+pad)*Math.sin(angle);y=r-(r+pad)*Math.cos(angle);
+        }else if(s<4*span+Math.PI*r){x=w-r-(s-2*span-Math.PI*r);y=h+pad;}
+        else{
+          const angle=(s-4*span-Math.PI*r)/r;
+          x=r-(r+pad)*Math.sin(angle);y=r+(r+pad)*Math.cos(angle);
+        }
+        d+=(k?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);
+      }
+      path.setAttribute('d',d+'Z');
+    });
+  }
+  draw(0);
+  return draw;
+}
 function resetRecordButtons() {
+  $('#editor .voice-ring')?.remove();
   $('#voice-focus').disabled=false;
   $('#record-meter').hidden=true;
   $('#record-time').textContent='Up to 15 seconds';
@@ -2538,9 +2617,11 @@ async function beginRecording(target) {
       micSource.connect(analyser);
       samples=new Float32Array(analyser.fftSize);
     }
+    const drawRing=voiceRing(activeBtn);
     function pushLevel(db) {
-      if (recorder!==active) return;
+      if (recorder!==active || quietFeedback()) return;
       const strength=Math.min(1,Math.max(0,(db+65)/55));
+      drawRing(strength);
       const bar=bars.shift();bars.push(bar);
       bar.style.height=(4+Math.round(strength*32))+'px';
       wave.append(bar);
@@ -2553,6 +2634,8 @@ async function beginRecording(target) {
     $('#record-time').textContent='';
     const tick = () => {
       const elapsed = (performance.now() - recordStarted) / 1000;
+      if (elapsed >= maxSecs) { stopRecording(); return; }
+      if (quietFeedback()) return;
       if (native?.level && !reading) {
         reading=true;
         native.level().then(({db})=>pushLevel(db)).catch(()=>{wave.hidden=true;}).finally(()=>{reading=false;});
@@ -2560,7 +2643,6 @@ async function beginRecording(target) {
         analyser.getFloatTimeDomainData(samples);
         pushLevel(10*Math.log10(samples.reduce((sum,v)=>sum+v*v,0)/samples.length || 1e-10));
       }
-      if (elapsed >= maxSecs) stopRecording();
     };
     tick(); recordTimer = setInterval(tick, 65);
   } catch (error) {
