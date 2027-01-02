@@ -1226,3 +1226,45 @@ dialog form {
   #notice.activity-hold::after { display: none; }
 }
 .calm #notice.activity-hold::after { display: none; }
+
+/* Attach the tab surface to the home indicator area. Landscape phones and
+   larger tablets retain their dedicated side rail. */
+@media (max-width: 939px) and (orientation: portrait),
+       (max-width: 939px) and (min-height: 541px) {
+  nav {
+    inset: auto 0 0;
+    border: 0;
+    border-top: 1px solid var(--edge);
+    border-radius: 0;
+    background: var(--paper);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    gap: 4px;
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  nav a { min-height: 48px; border-radius: 16px; }
+  nav [aria-current] { color: var(--green); }
+}
+.collections {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.collections a {
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  background: var(--paper);
+  padding: 12px 3px;
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+}
+.collections span { font-size: 30px; }
+.collections [aria-current] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--green); }
+.games-heading, .collection-heading { margin: 24px 0 14px; }
+@media (max-width: 760px) {
+  .collections { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+  .collections a { font-size: 13px; }
+}

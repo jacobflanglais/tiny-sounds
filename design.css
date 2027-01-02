@@ -438,7 +438,19 @@ html.night[data-theme]:not([data-theme=classic]):not(.bedtime) .sound-tile:not(.
   padding:0 18px;min-height:52px;border-radius:28px;font-size:16px;font-weight:700
 }
 #play:has(:is(#find-bar,#story-bar,#moon-dot):not([hidden])) #explore-activities,
-#play[inert] #explore-activities,body:has(#gear.holding) #explore-activities{display:none}
+#play[inert] #explore-activities{display:none}
+/* Keep the hint and progress above the Play controls, even on narrow phones. */
+#play:has(#explore-activities):not([inert]) ~ #notice {
+  bottom:calc(80px + env(safe-area-inset-bottom));margin:0
+}
+#play:has(#explore-activities) + #gear.holding::before,
+#play:has(#explore-activities) + #gear.holding::after {
+  position:fixed;right:50%;translate:50% 0;bottom:calc(80px + env(safe-area-inset-bottom))
+}
+#play:has(#explore-activities) + #gear.holding::after {
+  bottom:calc(87px + env(safe-area-inset-bottom));width:120px
+}
 @media(orientation:landscape) and (max-height:550px){
+  #play:has(#explore-activities):not([inert]) ~ #notice{max-width:55%}
   #explore-activities{left:auto;right:calc(8px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));bottom:auto;width:64px;min-height:64px;padding:6px 0;flex-direction:column;justify-content:center;gap:3px;font-size:12px;border-radius:20px}
 }

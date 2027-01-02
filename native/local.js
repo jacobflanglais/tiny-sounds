@@ -2,6 +2,18 @@
 window.localEdition = true;
 window.familyWebRoot = 'https://jacobflanglais.github.io/tiny-sounds/';
 function setupOffline() {
+  const panels = panelHistory(
+    () => !$('#parents').hidden,
+    name => showSettingsTab(name, true, true),
+    () => $('#back').click(),
+  );
+  panels.visit(settingsTab);
+  for (const name of settingsTabs)
+    $('#tab-' + name).addEventListener('click', () => panels.visit(name));
+  $('#back').addEventListener('click', () => {
+    panels.clear();
+    panels.visit(settingsTab);
+  });
   const explore = document.createElement('button');
   explore.id = 'explore-activities';
   explore.type = 'button';

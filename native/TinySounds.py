@@ -47,8 +47,9 @@ def package(read, dest):
     if not version or CSP not in page or './local.js' not in page or './sync.js' not in page or 'id="check-update"' in page:
         raise ValueError('Unrecognized app layout. Update the Xcode export.')
     files = {name: read(name) for name in FILES}
-    files['local.js'] = read('native/local.js')
-    files['preview/native.js'] = read('native/play.js')
+    navigation = read('native/navigation.js') + b'\n'
+    files['local.js'] = navigation + read('native/local.js')
+    files['preview/native.js'] = navigation + read('native/play.js')
     for asset in ACTIVITIES:
         files['preview/'+asset] = read('preview/'+asset)
     entry = files['preview/index.html'].decode()

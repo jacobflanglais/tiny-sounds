@@ -21,7 +21,7 @@ def test(folder):
 
     git('init', '-b', 'main')
     for name in (*auto.FILES, *('preview/'+asset for asset in auto.ACTIVITIES), 'native/play.js', 'index.html', 'demo-sounds.js', 'SOUND-CREDITS.md',
-                 'native/TinySounds.py', 'native/local.js', 'native/monkey.mp3'):
+                 'native/TinySounds.py', 'native/local.js', 'native/navigation.js', 'native/monkey.mp3'):
         (remote/name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(name, remote/name)
 

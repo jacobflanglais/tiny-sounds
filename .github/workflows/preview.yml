@@ -2,7 +2,7 @@ name: Play preview
 on:
   push:
     branches: [main]
-    paths: ['preview/**', 'native/TinySounds.py', 'native/play.js', '.github/workflows/preview.yml']
+    paths: ['preview/**', 'native/TinySounds.py', 'native/play.js', 'native/navigation.js', '.github/workflows/preview.yml']
   workflow_dispatch:
 permissions:
   contents: read

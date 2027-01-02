@@ -5,6 +5,8 @@ const $ = (s) => document.querySelector(s),
 const nativePlay = window.tinyPlay;
 const childPlay = () => nativePlay && !nativePlay.adult;
 const icons = {
+  words: 'M4 4h16a1 1 0 0 1 1 1v11H10l-6 5ZM8 9h9M8 12h5',
+  find: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   gear: 'M10 3h4l.6 2.3 2 .9 2.2-.8 2 3.4-1.8 1.6v3.2l1.8 1.6-2 3.4-2.2-.8-2 .9L14 21h-4l-.6-2.3-2-.9-2.2.8-2-3.4L5 13.6v-3.2L3.2 8.8l2-3.4 2.2.8 2-.9ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   farm: 'M3 11 12 3l9 8v10h-6v-7H9v7H3Z',
   games: 'M4 3h6v6H4ZM15 3h6v6h-6ZM4 15h6v6H4Zm14-2v8m-4-4h8',
@@ -90,7 +92,12 @@ const fitScene = new ResizeObserver((entries) => {
     );
   }
 });
+// WebKit can otherwise choose the ambient session, which follows the ringer.
 function unlock() {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'playback')
+      navigator.audioSession.type = 'playback';
+  } catch { /* Earlier iOS versions use the native session below. */ }
   if (!ctx) {
     ctx = new AudioContext();
     output = ctx.createGain();
@@ -99,6 +106,11 @@ function unlock() {
   output.gain.value = prefs.mute ? 0 : Math.min(activityCap, prefs.volume) * (page === 'bed' ? 0.38 : 1);
   if (ctx.state === 'suspended' || ctx.state === 'interrupted')
     ctx.resume().catch(() => toast('Tap again to start sound.'));
+}
+async function preparePlayback() {
+  if (!nativePlay || prefs.mute) return;
+  const media = window.Capacitor?.Plugins?.BoardMedia;
+  if (media?.preparePlayback) await media.preparePlayback();
 }
 function stop() {
   turn++;
@@ -179,7 +191,10 @@ async function play(key, button = null, token = turn, limit = 3.5, voice = prefs
   try {
     const extra = key === 2 ? 8 : key >= 35 ? key - 26 : key >= 27 ? key - 27 : null;
     const alt = spoken && extra !== null;
-    const b = await buffer(own ? own.audio : spoken ? voice + (alt ? '-more' : '') : key);
+    const [b] = await Promise.all([
+      buffer(own ? own.audio : spoken ? voice + (alt ? '-more' : '') : key),
+      preparePlayback(),
+    ]);
     if (token !== turn) return false;
     const s = ctx.createBufferSource(),
       gain = ctx.createGain();
@@ -255,13 +270,32 @@ const activities = {
   who: ['Who’s That?', 'Match a familiar voice to a person.', 'family'],
   echo: ['Echo Echo', 'Listen, imitate and play it back.', 'mic'],
   bed: ['Goodnight Friends', 'Help the farm fall asleep.', 'moon'],
-  find: ['Find a Friend', 'Listen for a sound or a name.', 'duck'],
+  find: ['Find a Friend', 'Listen for a sound or a name.', 'find'],
   copy: ['Copy the Pattern', 'Watch a sequence and tap it back.', 'listen'],
-  words: ['First Words', 'Hear a name and try saying it.', 'sheep'],
+  words: ['First Words', 'Hear a name and try saying it.', 'words'],
   band: ['Build a Band', 'Layer instruments and keep a beat.', 'music'],
   story: ['Story Adventures', 'Help Pip find his missing red hat.', 'story'],
-  board: ['Free play', 'Tap any tile to hear it.', 'puppy'],
+  board: ['Free Play', 'Browse every sound or play your picks.', 'games'],
 };
+// Every bundled clip belongs to one browse collection. Never change the
+// grown-up's Free Play picks when a child explores a collection.
+const collections = {
+  vehicles: ['Vehicles', '🚗', ['car','train','racecar','firetruck','airplane','boat']],
+  nature: ['Nature', '🌧️', ['rain','water','thunder','bird','frog','bee']],
+  everyday: ['Everyday', '🔔', ['bell','doorbell','applause','whistle']],
+  music: ['Music', '🎹', ['drum','guitar','piano','xylophone','lullaby']],
+  fun: ['Silly', '🫧', ['boing','bubbles','sparkle']],
+};
+const grouped = new Set(Object.values(collections).flatMap(([, , items]) => items));
+collections.animals = ['Animals', '🐾', animals.map(d => d.key).filter(key => !grouped.has(key))];
+let collection = '';
+function browseSounds() {
+  return '<div class="collections" role="group" aria-label="Explore sounds">' +
+    Object.entries(collections).map(([id,[title,emoji]]) =>
+      '<a href="#board/' + id + '"' + (id===collection ? ' aria-current="page"' : '') +
+      '><span aria-hidden="true">' + emoji + '</span>' + title + '</a>').join('') +
+    '</div>';
+}
 const tiles = (list, action = 'tile') =>
   '<div class="grid">' +
   list
@@ -310,7 +344,7 @@ function scene(bed) {
         ? ''
         : '<div class="row">' +
             (nativePlay ? '' : btn('chooseSounds:farm', 'Choose sounds')) +
-            btn('go:board', icon('games') + 'Free play') +
+            btn('go:board', icon('games') + 'Free Play') +
             '</div>',
     ) +
     '<div class="scene ' +
@@ -389,10 +423,10 @@ function gardenPage() {
 }
 function menu() {
   return (
-    heading('Try a little of each', 'Activities', 'Choose an activity. You can switch at any time.') +
-    '<div class="grid">' +
-    Object.entries(activities)
-      .filter(([key]) => key !== 'board')
+    heading('Explore sounds', 'Activities', 'Tap a collection to listen and grow your garden.',
+      btn('go:board', icon('games') + 'Free Play')) +
+    browseSounds() + '<h2 class="games-heading">Games & stories</h2><div class="grid">' +
+    Object.entries(activities).filter(([key]) => key !== 'board')
       .map(
         ([k, [title, desc, img]], i) =>
           '<a class="card" href="#' +
@@ -418,14 +452,16 @@ function game() {
   if (page === 'board')
     return (
       gameHead(
-        'The classic soundboard. Tap again to stop.',
+        'Choose a collection or play your picks. Tap again to stop.',
         nativePlay ? '' : seg('style', { Art: 'Illustrations', Emoji: 'Emoji' }, prefs.style),
       ) +
       (nativePlay ? '' : btn('chooseSounds:board', 'Choose sounds')) +
-      '<br>' +
-      tiles(chosen('board')) +
+      browseSounds() +
+      '<div class="bar collection-heading"><h2>' + (collection ? collections[collection][0] : 'Your picks') +
+      '</h2>' + (collection ? btn('go:board','Your picks') : '') + '</div>' +
+      tiles(collection ? collections[collection][2] : chosen('board')) +
       '<div class="tray">' +
-      btn('go:farm', 'Back to the farm') +
+      btn('go:games', 'All activities') +
       '</div>'
     );
   if (page === 'words')
@@ -580,7 +616,7 @@ function settings() {
     '</div>' +
     btn('chooseSounds:find', 'Choose matching animals') +
     (nativePlay ? btn('chooseSounds:farm', 'Choose farm sounds') +
-      btn('chooseSounds:board', 'Choose free play sounds') +
+      btn('chooseSounds:board', 'Choose Free Play sounds') +
       seg('style', { Art: 'Illustrations', Emoji: 'Emoji' }, prefs.style) +
       btn('go:family', 'Family & recordings') : '') +
     '</div>' +
@@ -598,6 +634,7 @@ function settings() {
     toggle('cheer', 'Spoken encouragement') +
     toggle('quiet', 'Reduce motion') +
     toggle('rewards', 'Grow a garden') +
+    (nativePlay ? btn('resetGarden', 'Reset Explorer ' + (prefs.child+1) + '’s garden', '', child().garden.length ? '' : 'disabled') : '') +
     '</div>' +
     '<div class="panel"><h3>Play insights · Explorer ' +
     (prefs.child + 1) +
@@ -655,9 +692,9 @@ function render() {
   fitScene.disconnect();
   document.body.classList.toggle('calm', activityQuiet());
   tools();
-  const active = page === 'board' ? 'farm' : page in tabs ? page : 'games';
+  const active = page in tabs ? page : 'games';
   const visibleTabs = !nativePlay ? tabs : nativePlay.adult
-    ? { settings: 'Settings', family: 'Family', [returnActivity]: 'Back to play' }
+    ? { settings: 'Settings', family: 'Family', [returnActivity]: 'Resume' }
     : { farm: 'Farm', games: 'Activities', garden: 'Garden' };
   $('nav').innerHTML = Object.entries(visibleTabs)
     .map(
@@ -691,16 +728,21 @@ let returnActivity = 'games';
 function route() {
   close();
   page = location.hash.slice(1) || (joining ? 'family' : 'farm');
+  collection = page.startsWith('board/') && Object.hasOwn(collections,page.slice(6)) ? page.slice(6) : '';
+  if (collection) page = 'board';
   if (!Object.hasOwn(activities, page) && !Object.hasOwn(tabs, page)) page = 'farm';
   if (nativePlay) {
     if (childPlay() && ['family', 'settings'].includes(page)) {
-      page = returnActivity;
-      history.replaceState(null, '', '#' + page);
+      nativePlay.panels.clear();
+      history.replaceState(null, '', '#' + returnActivity);
+      return route();
     }
     if (!['family', 'settings'].includes(page)) {
+      if (nativePlay.adult) nativePlay.panels.clear();
       nativePlay.lock();
-      returnActivity = page;
+      returnActivity = collection ? 'board/' + collection : page;
     }
+    nativePlay.panels.visit(collection ? 'board/' + collection : page);
   }
   if (!['family', 'who'].includes(page)) lockFamily();
   sequence = [];
@@ -1108,7 +1150,7 @@ async function loop(k, b) {
   }
   b.disabled = true;
   try {
-    const sound = await buffer(k);
+    const [sound] = await Promise.all([buffer(k), preparePlayback()]);
     if (t !== turn) return;
     const s = ctx.createBufferSource(),
       g = ctx.createGain();
@@ -1127,6 +1169,8 @@ async function loop(k, b) {
     };
     b.classList.add('playing');
     b.setAttribute('aria-pressed', 'true');
+  } catch {
+    if (t === turn) toast('Could not play the loop. Tap to try again.');
   } finally {
     b.disabled = false;
   }
@@ -1228,6 +1272,19 @@ document.addEventListener('click', async (e) => {
   if (a === 'publish') return familyAction('share', k);
   if (a === 'family-unlock') return;
   if (a.startsWith('family-')) return familyAction(a.slice(7), k);
+  if (a === 'resetGarden' && nativePlay?.adult && page === 'settings') {
+    show('Reset Explorer ' + (prefs.child+1) + '’s garden?',
+      '<p>Remove this explorer’s flowers so they can grow again. Sounds, recordings, play insights and other gardens stay the same.</p>' +
+      '<div class="tray">' + btn('close', 'Cancel') + btn('clearGarden', 'Reset garden', 'primary') + '</div>');
+    return;
+  }
+  if (a === 'clearGarden' && nativePlay?.adult && page === 'settings' && dialog.open && dialog.contains(b)) {
+    child().garden = [];
+    close();
+    save();
+    render();
+    return;
+  }
   if (a === 'child') {
     stop();
     prefs.child = Number(k);
@@ -1284,12 +1341,7 @@ document.addEventListener('click', async (e) => {
   }
   if (a === 'sample') {
     if (wasPlaying) return;
-    if (prefs.mute) {
-      prefs.mute = false;
-      save();
-      tools();
-      unlock();
-    }
+    if (prefs.mute) return toast('Turn on sound to hear the narrator.');
     const prefer = prefs.prefer;
     prefs.prefer = false;
     const playing = play(promptLine, b, t, 6, k);
@@ -1299,7 +1351,20 @@ document.addEventListener('click', async (e) => {
     if (!b.classList.contains('playing')) b.innerHTML = icon('play');
     return;
   }
-  if (a === 'intro') return wasPlaying ? null : play(page === 'bed' ? 7 : 0, b, t, 6);
+  if (a === 'intro') {
+    if (prefs.mute) return toast('Turn on sound to hear the introduction.');
+    if (wasPlaying || b.dataset.pending) return;
+    const normal = b.innerHTML;
+    b.dataset.pending = 'true';
+    b.innerHTML = icon('stop') + 'Stop';
+    try {
+      await play(page === 'bed' ? 7 : 0, b, t, 6);
+    } finally {
+      delete b.dataset.pending;
+      b.innerHTML = normal;
+    }
+    return;
+  }
   if (a === 'animal') {
     if (wasPlaying) return;
     const bed = page === 'bed',

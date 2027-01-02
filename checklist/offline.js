@@ -1,4 +1,4 @@
-// v33 · Keep only the generic checklist available during Airplane Mode tests.
+// Cache the common page. The build query selects the checklist locally.
 const start = self.registration.scope;
 const cacheName = 'tiny-checklist-' + start;
 self.addEventListener('install', event => event.waitUntil((async () => {
@@ -8,7 +8,9 @@ self.addEventListener('install', event => event.waitUntil((async () => {
 })()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', event => {
-  if (event.request.mode !== 'navigate' || ![start, start+'index.html'].includes(event.request.url)) return;
+  const url = new URL(event.request.url);
+  url.search = '';
+  if (event.request.mode !== 'navigate' || ![start, start+'index.html'].includes(url.href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     try {

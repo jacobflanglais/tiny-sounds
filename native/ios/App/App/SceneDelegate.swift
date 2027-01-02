@@ -394,7 +394,7 @@ public final class SoundRecorderPlugin: CAPPlugin, CAPBridgedPlugin, @unchecked 
 public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate, UIDocumentPickerDelegate, @unchecked Sendable {
     public let identifier = "BoardMediaPlugin"
     public let jsName = "BoardMedia"
-    public let pluginMethods = ["play", "halt", "gain", "levels", "speak", "saveBackup"].compactMap {
+    public let pluginMethods = ["play", "halt", "gain", "levels", "preparePlayback", "speak", "saveBackup"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -416,6 +416,17 @@ public final class BoardMediaPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthe
         let session = AVAudioSession.sharedInstance()
         if session.category != .playback { try session.setCategory(.playback, mode: .default) }
         try session.setActive(true)
+    }
+
+    // Explore mixes effects and narration in WKWebView. Give it the same
+    // media session as Play without starting a silent native audio track.
+    @objc func preparePlayback(_ call: CAPPluginCall) {
+        audioQueue.async {
+            do {
+                try self.activate()
+                call.resolve()
+            } catch { call.reject("Playback unavailable") }
+        }
     }
 
     private func finish(_ id: String) {

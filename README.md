@@ -57,7 +57,7 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 
 Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
 
-## Releases v22–v34.2
+## Releases v22–v34.3
 
 - **v22** improves interrupted playback, startup, hidden-tab activity and recovery when a cloud board disappears.
 - **v23** adds system, light and dark appearance options and revised navigation.
@@ -74,6 +74,7 @@ Hold the gear and open **Account & sync** in the header. Sign in with the same a
 - **v34** unifies the native board and activities under the **Tiny Sounds** Xcode scheme. Tap Explore to play and Board to return. See the [iPhone checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34).
 - **v34.1** repairs saved bonus tiles that contain the exact bytes of a different bundled sound when both original labels match. [Run the iPhone retest](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34.1).
 - **v34.2** keeps iPhone Explore focused on play. Hold its gear for three seconds for activity settings and Family, or use Modes → Activity settings & family on the original board. [Test the parental controls](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34.2).
+- **v34.3** ([iPhone retest](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34.3)) adds six sound collections to Explore, grouped by Vehicles, Nature, Everyday, Music, Silly and Animals. All contribute to the same Garden for each explorer. Grownups can reset an individual garden. The iOS playback change requires a new native build.
 
 ### Release verification
 

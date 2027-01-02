@@ -61,11 +61,12 @@ window.tinyPlay = {
 };
 const boardLink = document.createElement('a');
 boardLink.href = '../index.html';
-boardLink.textContent = 'Board';
+boardLink.textContent = 'Play';
+boardLink.setAttribute('aria-label', 'Back to Play');
 boardLink.className = 'return-board';
 boardLink.onclick = (event) => {
   event.preventDefault();
-  if (clips.some((c) => !c.remote) && !confirm('Return to the board? Temporary takes will be cleared.'))
+  if (clips.some((c) => !c.remote) && !confirm('Return to Play? Temporary takes will be cleared.'))
     return;
   stop();
   location.replace(boardLink.href);
@@ -75,6 +76,14 @@ document.querySelector('header small').replaceWith(boardLink);
 
 // Approval lives only while viewing the adult screens. A URL cannot grant access.
 const access = window.tinyPlay;
+access.panels = panelHistory(
+  () => !hold && !verifying && !recording && !pending,
+  target => {
+    history.replaceState(null, '', '#' + target);
+    route();
+  },
+  () => access.adult ? navigate(returnActivity) : boardLink.click(),
+);
 access.adult = access.limits.adult === true && location.hash === '#settings';
 delete access.limits.adult;
 let hold, verifying = false, generation = 0;
@@ -103,6 +112,7 @@ async function approveActivity(action) {
     }
     if (document.hidden || request !== generation) return;
     if (action === 'echoHold') return getTake('imitate', null, true);
+    access.panels.clear();
     access.adult = true;
     history.replaceState(null, '', page === 'who' ? '#family' : '#settings');
     route();

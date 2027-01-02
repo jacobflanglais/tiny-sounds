@@ -32,7 +32,7 @@ const levels = [
 const level = () => levels.find((l) => l.name === child().stage) || levels[1];
 const chooseConfig = {
   farm: ['Farm sounds', 6, 6],
-  board: ['Free play sounds', 1, 12],
+  board: ['Free Play sounds', 1, 12],
   find: ['Matching animals', 2, animals.length],
 };
 let selection,

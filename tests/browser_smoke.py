@@ -117,6 +117,85 @@ def check(page, url, site):
     print('v21 to', version, 'and offline reload passed')
 
 
+def explore_retests(p, url):
+    """Exercise iOS web assets with a mock session. Speaker output needs hardware."""
+    p.add_init_script("""
+        Object.defineProperty(navigator, 'audioSession', {value:{type:'ambient'}});
+        window.activations=0;
+        window.Capacitor={Plugins:{
+            ParentGate:{check:async()=>({approved:true})},
+            BoardMedia:{halt:async()=>{},gain:async()=>{},preparePlayback:async()=>{window.activations++}}
+        }};
+    """)
+    p.goto(url)
+    p.wait_for_selector('#explore-activities')
+    for w,h in [(320,640),(390,844),(844,390)]:
+        p.set_viewport_size({'width':w,'height':h})
+        p.click('#gear')
+        assert p.evaluate("""()=>{
+          const tip=$('#notice').getBoundingClientRect();
+          const cta=$('#explore-activities').getBoundingClientRect();
+          return tip.bottom<=cta.top || tip.top>=cta.bottom || tip.right<=cta.left || tip.left>=cta.right;
+        }""")
+    p.set_viewport_size({'width':390,'height':844})
+    p.click('#explore-activities')
+    p.wait_for_selector('.collections')
+    def tap(action):
+        p.locator('[data-do="'+action+'"]').first.tap()
+    def swipe(direction):
+        p.evaluate("""dir=>{
+          const first=dir==='back'?2:innerWidth-2;
+          const last=dir==='back'?140:innerWidth-140;
+          for(const type of ['touchstart','touchend']){
+             const ev=new Event(type,{bubbles:true});
+             ev.touches=type==='touchstart'?[{clientX:first,clientY:180}]:[];
+             ev.changedTouches=[{clientX:last,clientY:180}];
+             document.querySelector('main').dispatchEvent(ev);
+          }
+        }""",direction)
+    assert p.inner_text('.return-board')=='Play'
+    assert p.evaluate("document.querySelector('nav').getBoundingClientRect().bottom===innerHeight")
+    assert p.evaluate("new Set(Object.values(collections).flatMap(c=>c[2])).size===35")
+    p.click('nav [href="#farm"]')
+    tap('intro')
+    p.wait_for_selector('[data-do=intro].playing')
+    assert p.evaluate("navigator.audioSession.type==='playback' && activations===1")
+    tap('intro')
+    tap('sound')
+    tap('intro')
+    assert p.evaluate("prefs.mute && tracks.size===0 && activations===1")
+    tap('sound')
+    tap('animal:cow')
+    tap('intro')
+    p.wait_for_selector('[data-do=intro].playing')
+    p.click('nav [href="#games"]')
+    p.click('[href="#board/vehicles"]')
+    tap('tile:airplane')
+    p.wait_for_selector('[data-do="tile:airplane"].playing')
+    p.click('[href="#board/everyday"]')
+    tap('tile:bell')
+    p.wait_for_selector('[data-do="tile:bell"].playing')
+    swipe('back')
+    assert p.evaluate("collection==='vehicles'")
+    swipe('forward')
+    assert p.evaluate("collection==='everyday'")
+    p.evaluate("prefs.children[1].garden=['cow']")
+    p.locator('[data-do=adultHold]').press('Enter',delay=3100)
+    tap('resetGarden')
+    swipe('back')
+    assert p.evaluate("page==='settings' && dialog.open")
+    tap('close')
+    assert p.evaluate("child().garden.includes('airplane')")
+    tap('resetGarden')
+    tap('clearGarden')
+    assert p.evaluate("!child().garden.length && child().events.airplane && prefs.children[1].garden.length===1")
+    p.click('nav [href="#board/everyday"]')
+    p.wait_for_selector('[data-do="tile:bell"]')
+    swipe('forward')
+    assert p.evaluate("collection==='everyday' && !tinyPlay.adult && !document.querySelector('#stage')")
+    print('Explore playback requests, mute, collections, reset, edge swipes and hint placement passed')
+
+
 def saved_bonus(p, url):
     p.goto(url)
     p.wait_for_selector('.sound-tile')
@@ -571,7 +650,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     base = f'http://127.0.0.1:{server.server_port}'
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
-    for test, args in [(saved_bonus, (base+'/local/',)), (voice_feedback, (base+'/local/',)), (check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
+    for test, args in [(explore_retests, (base+'/local/',)), (saved_bonus, (base+'/local/',)), (voice_feedback, (base+'/local/',)), (check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
         context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
         tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))
