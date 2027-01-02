@@ -61,11 +61,18 @@ with sync_playwright() as pw:
     wait("!busy && !sequence.length")
     visit('find')
     tap('mode:name')
+    assert not p.is_visible('[data-do="guess:duck"]')
     tap('round')
     wait("!busy && sequence.length")
     tap('guess:'+p.evaluate("sequence[0]"))
     visit('story')
-    tap('tile:cow')
+    tap('choose:17')
+    tap('choose:19')
+    tap('choose:24')
+    assert 'apple tree' in p.inner_text('.passage')
+    tap('undo')
+    tap('choose:25')
+    assert 'wheelbarrow' in p.inner_text('.passage')
     tap('replay')
     wait('tracks.size>0')
     visit('bed')
@@ -85,15 +92,33 @@ with sync_playwright() as pw:
     print('Discovery, garden, voice, games, bedtime and layering passed')
     if engine=='chromium':
         visit('family')
-        for member in [0,1]:
-            tap('member:'+str(member))
-            tap('add')
+        assert 'Taylor' not in p.inner_text('main') and 'Grandma' not in p.inner_text('main')
+        for action in ['add','guest']:
+            tap(action)
             p.tap('#capture')
             p.wait_for_timeout(1100)
             p.tap('#capture')
             tap('audition')
             tap('keep')
-        assert p.locator('[data-do^="remove:"]').count()==1
+        assert p.locator('[data-do^="remove:"]').count()==2
+        p.evaluate('''() => {
+          window.testCalls=[];
+          api={auth:{getSession:async()=>({data:{session:{user:{id:'a', email:'test@example.org'}}}})},
+            rpc:async (fn,args)=>{
+              testCalls.push(args.action);
+              return {data:{home:'a',members:[{name:'test',id:'a'}],links:args.action==='invite'?[{id:'x',email:args.address_input,home:'a',accepted:false}]:[],messages:[],retired:[]}};
+            }};
+        }''')
+        tap('manage')
+        p.fill('#answer',p.evaluate('String(guestChallenge)'))
+        tap('family-unlock')
+        tap('family-invite')
+        p.fill('#recipient','testing@example.org')
+        tap('family-send')
+        wait("document.querySelector('main').innerText.includes('Pending')")
+        assert p.evaluate("group.members.length===1 && testCalls.join()==='list,invite'")
+        assert p.locator('[data-do^="publish:"]').count()==1
+        tap('family-lock')
         visit('who')
         tap('round')
         wait('!busy && sequence.length')
@@ -101,7 +126,7 @@ with sync_playwright() as pw:
         visit('family')
         tap('remove:0')
         tap('confirm:0')
-        assert p.locator('[data-do^="remove:"]').count()==0
+        assert p.locator('[data-do^="remove:"]').count()==1
         visit('echo')
         tap('imitate')
         p.tap('#capture')

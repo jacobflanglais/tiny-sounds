@@ -1,14 +1,20 @@
 # Tiny Sounds · discovery roadmap
 
-[Open the interactive preview](https://jacobflanglais.github.io/tiny-sounds/preview/) in Safari or Chrome. This is a separate experiment for a grown-up to try with a child. The v33 app, parental gate, accounts and family boards are unchanged. The preview contains no live sign-in, analytics or server audio uploads. Its session roles are examples. A refresh clears recordings and requests. Settings and flowers stay in that browser.
+[Open the interactive preview](https://jacobflanglais.github.io/tiny-sounds/preview/) in Safari or Chrome. This is a separate experiment for a grown-up to try with a child. Family now supports verified Tiny Sounds accounts. The preview has its own invitation list and private audio collection. It does not grant any rights to a v33 board. Existing v33 editor grants are separate and unchanged.
+
+## Family invitations
+
+Open Family → Invite or manage family. Sign in or create and verify an account. For Google, use the main app in the same browser first. Choose Invite an adult, enter their sign-in email and copy the Family link. No email invitation is sent. The recipient opens Family with that verified account and accepts within seven days. A pending invitation never creates a member. Use Refresh to pick up changes. To rejoin an accepted family after signing in, choose Open family.
+
+Recording alone saves nothing to the server. Guest takes stay in the tab and never add a member. Reloading clears local takes. Selecting Share on your own message and confirming uploads it to the selected family. All current and future members can hear shared messages. Members see one another’s email names. Only authors can delete their own shared messages. Leaving or revocation hides their messages, which can be deleted or become visible again on rejoining. Use Lock controls on a shared device.
 
 ## What to test first
 
 1. Let the child explore the farm without coaching. Observe which objects they try, whether they notice that an animal responded and whether they return to a favorite. Six discoveries are optional.
 2. A grown-up can open the microphone icon to compare Willow and Theo on the same line. Try a word, a playful prompt and a bedtime phrase. Test the preferred narrator against a family take. Check intelligibility, tone and volume on the phone speaker. The generated voices are style experiments from Sound. Before commercial distribution, choose the production voice and confirm its licensing and disclosure requirements.
 3. Try Activities → Find a Friend with sound and name prompts. Try Copy the Pattern twice. Check whether the child understands whose turn it is. Look for a helpful hint after two misses.
-4. Compare illustrated and emoji tiles in Sound Board. Rotate the phone, try larger text and check that stopping a sound stays easy.
-5. Explore the optional activities separately. In Family, choose two different roles and record a short greeting for each before trying Who’s That? Use a test phrase and avoid identifying details. Try an Echo and a request. Check that an adult can decline microphone use without losing free play.
+4. Choose Play → Free play to compare illustrated and emoji tiles. Rotate the phone, try larger text and check that stopping a sound stays easy.
+5. Explore the optional activities separately. In Family, record a message and a guest take before trying Who’s That? Use a test phrase and avoid identifying details. Try Echo Echo. In Story Adventures, compare the pond and barn routes, then choose different endings. Check that an adult can decline microphone use without losing free play.
 6. In Settings choose Save my feedback. Share the downloaded notes with the test device, the activity that felt easiest and the first confusing moment. The preview never submits this file.
 
 ## Flexible release order
