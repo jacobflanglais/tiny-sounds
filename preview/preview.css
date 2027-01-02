@@ -1091,3 +1091,97 @@ dialog form {
     min-height: 44px;
   }
 }
+.plot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.seed {
+  flex-direction: column;
+  background: var(--paper);
+  border-radius: 28px;
+  padding: 16px;
+  box-shadow: 0 6px 0 #244b3d29;
+}
+.seed svg {
+  width: 110px;
+}
+.seed .emoji {
+  font-size: 72px;
+}
+.flowers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 96%;
+  margin-top: 85px;
+  row-gap: 4px;
+  justify-items: center;
+}
+.flowers .sprout {
+  position: relative;
+  translate: none;
+  max-width: 94px;
+  width: min(22cqw, 70px);
+  padding: 0;
+  background: transparent;
+  aspect-ratio: 3/4;
+}
+.flowers .sprout span {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 54%;
+  aspect-ratio: 1;
+  background: var(--paper);
+  border-radius: 50%;
+  font-size: clamp(19px, 8cqw, 26px);
+}
+.sprout.playing span {
+  box-shadow: 0 0 0 4px var(--green);
+}
+.speaker {
+  overflow-wrap: anywhere;
+  min-height: 74px;
+}
+#captureArea input {
+  margin-top: 6px;
+}
+.chapter small {
+  display: block;
+  margin-bottom: 5px;
+}
+.chapter > div {
+  min-width: 0;
+  flex: 1;
+}
+.chapter .scene-icon {
+  font-size: clamp(32px, 10vw, 58px);
+  width: 18%;
+  text-align: center;
+}
+.flowers:has(.sprout:only-child) {
+  grid-template-columns: 1fr;
+}
+.flowers .sprout:only-child {
+  width: 94px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.calm) .sprout.playing {
+    animation: bloom 0.45s ease-out;
+    transform-origin: center bottom;
+  }
+}
+@keyframes bloom {
+  from {
+    transform: scale(0.6);
+  }
+  70% {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}

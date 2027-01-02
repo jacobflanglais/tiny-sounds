@@ -43,20 +43,44 @@ function redHat(found = false) {
   );
 }
 let wholeStory = false;
-const questionCuts = { 16: 30.1, 17: 37.16, 18: 41.92, 23: 71.93 };
+// Both bundled narrators pause at these boundaries. Omit questions and the repeated “A feather!”.
+const excerpts = {
+  16: { end: 30.1 },
+  17: { end: 37.16 },
+  18: { end: 41.92 },
+  23: { start: 70.05, end: 71.93 },
+};
+function recap() {
+  return [16, ...story].map((id, i) => ({
+    id,
+    label: i ? choices(i === 1 ? 16 : story[i - 2]).find(([to]) => to === id)[2] : 'Pip loses his hat',
+    parts: passage(id).map((n) => ({
+      n,
+      excerpt: excerpts[n],
+      text: excerpts[n] ? lines[n].replace(/ [^.!?]+\?$/, '').replace(/^A feather! /, '') : lines[n],
+    })),
+  }));
+}
 function storyPicture(id) {
   return id === 16 || id >= 24
     ? redHat(id >= 24)
     : animal(['duck', 'cow', 'duck', 'pig', 'horse', 'sheep'][id - 17]);
 }
 function fullPage() {
-  const content = [16, ...story]
-    .map((id) => {
-      const text = passage(id)
-        .map((n) => (questionCuts[n] ? lines[n].replace(/ [^.!?]+\?$/, '') : lines[n]))
-        .join(' ');
+  const content = recap()
+    .map(({ id, label, parts }) => {
+      const art =
+        id >= 24
+          ? '<span class="scene-icon" aria-hidden="true">' + (id === 24 ? '🌳' : '🐶') + '</span>'
+          : storyPicture(id);
       return (
-        '<section class="chapter">' + storyPicture(id) + '<p class="passage">' + text + '</p></section>'
+        '<section class="chapter">' +
+        art +
+        '<div><small>' +
+        label +
+        '</small><p class="passage">' +
+        parts.map((part) => part.text).join(' ') +
+        '</p></div></section>'
       );
     })
     .join('');
@@ -77,14 +101,16 @@ async function replayStory(t) {
   const control = $('#whole-control');
   control.dataset.do = 'stopStory';
   control.innerHTML = icon('stop') + 'Stop story';
-  const chapters = [16, ...story];
-  for (const [pos, id] of chapters.entries()) {
+  const chapters = recap();
+  for (const [pos, chapter] of chapters.entries()) {
     if (t !== turn) return;
     const section = document.querySelectorAll('.chapter')[pos];
     section.classList.add('reading');
-    for (const n of passage(id)) {
+    if (pos > 0 && section.getBoundingClientRect().bottom > innerHeight - 95)
+      section.scrollIntoView({ block: 'center' });
+    for (const { n, excerpt } of chapter.parts) {
       if (t !== turn) return;
-      if (!(await play(n, null, t, 8, prefs.voice, questionCuts[n]))) {
+      if (!(await play(n, null, t, 8, prefs.voice, excerpt))) {
         if (t === turn) stopStory();
         return;
       }

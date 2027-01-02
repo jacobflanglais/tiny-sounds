@@ -90,7 +90,7 @@ function familyPage() {
           circle('take:' + j, 'play', 'Play take') +
           '<span>' +
           escapeText(c.title) +
-          (c.author === 'guest' ? ' · Guest' : '') +
+          (c.author.startsWith('guest-') ? ' · Guest' : '') +
           '</span>' +
           (group && c.author === 'me' && c.line === null ? btn('publish:' + j, 'Share…') : '') +
           btn('remove:' + j, 'Remove') +

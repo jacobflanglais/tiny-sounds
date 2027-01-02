@@ -41,13 +41,18 @@ with sync_playwright() as pw:
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,name)
     print('Layout checks passed',engine)
     p.set_viewport_size({'width':390,'height':844})
+    visit('garden')
+    tap('plant:cow')
+    wait("tracks.size>0")
+    assert p.locator('.sprout').count()==1
     visit('farm')
     for animal in p.evaluate('friends'):
         tap('animal:'+animal)
         wait("tracks.size>0")
     visit('garden')
     assert p.locator('.sprout').count()==6
-    assert p.evaluate("getComputedStyle(document.querySelector('.sprout')).left!=='auto' ")
+    tap('bloom:cow')
+    wait("tracks.size>0 && page==='garden'")
     tap('voices')
     for v in ['theo','willow']:
         tap('sample:'+v)
@@ -92,6 +97,16 @@ with sync_playwright() as pw:
     assert p.locator('.chapter').count()==4 and '?' not in p.inner_text('article')
     tap('stopStory')
     assert p.evaluate('tracks.size===0') and p.locator('.chapter').count()==4
+    assert p.locator('.chapter small').all_text_contents()[1:]==['By the pond','Ask Duck to dive','Follow Puppy']
+    for where,helpers in [(17,[19,20]),(18,[21,22])]:
+        for helper in helpers:
+            for ending in [24,25]:
+                parts=p.evaluate('route=>{story=route;return recap().flatMap(c=>c.parts)}',[where,helper,ending])
+                assert [part['n'] for part in parts]==[16,where,helper,23,ending,26]
+                text=' '.join(part['text'] for part in parts)
+                assert ('apple tree' if ending==24 else 'wheelbarrow') in text
+                assert ['mitten','boot','scarf','sock'][helper-19] in text
+                assert '?' not in text and 'A feather!' not in text
     visit('bed')
     assert p.evaluate("getComputedStyle(document.querySelector('.scene'),'::after').opacity==='0'")
     for animal in p.evaluate('friends'):
@@ -116,15 +131,33 @@ with sync_playwright() as pw:
         visit('family')
         assert 'Taylor' not in p.inner_text('main') and 'Grandma' not in p.inner_text('main')
         visit('who')
-        for action in ['add','guest']:
+        for action in ['guest','guest','add']:
             tap(action)
             p.tap('#capture')
             p.wait_for_timeout(1100)
             p.tap('#capture')
             tap('audition')
+            p.wait_for_timeout(200)
+            assert p.evaluate('tracks.size===1 && output.gain.value>0')
+            tap('audition')
+            assert p.evaluate('tracks.size===0')
+            tap('audition')
+            wait("tracks.size===0 && document.querySelector('#recStatus').textContent.includes('again')")
             tap('keep')
+            if p.evaluate('clips.length===2'):
+                assert p.evaluate("speakers().length===2 && !speakers().includes('me')")
+                tap('round')
+                wait('!busy && sequence.length')
+                tap('guess:'+p.evaluate('sequence[0]'))
+        assert p.evaluate("speakers().length===3")
+        assert p.evaluate("""() => {
+            const local=clips;
+            clips=['a','b','a'].map(author=>({author,line:null,remote:true}));
+            const ids=speakers();clips=local;
+            return ids.join()==='a,b';
+        }""")
         visit('family')
-        assert p.locator('[data-do^="remove:"]').count()==2
+        assert p.locator('[data-do^="remove:"]').count()==3
         p.evaluate('''() => {
           window.testCalls=[];
           api={auth:{getSession:async()=>({data:{session:{user:{id:'a', email:'test@example.org'}}}})},
@@ -152,7 +185,7 @@ with sync_playwright() as pw:
         visit('family')
         tap('remove:0')
         tap('confirm:0')
-        assert p.locator('[data-do^="remove:"]').count()==1
+        assert p.locator('[data-do^="remove:"]').count()==2
         p.evaluate("""() => {
             joining=true;
             history.replaceState(null,'',joinURL+'#family');

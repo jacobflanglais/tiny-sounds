@@ -92,7 +92,8 @@ function unlock() {
     output.connect(ctx.destination);
   }
   output.gain.value = prefs.mute ? 0 : Math.min(0.75, prefs.volume) * (page === 'bed' ? 0.38 : 1);
-  if (ctx.state === 'suspended') ctx.resume().catch(() => toast('Tap again to start sound.'));
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted')
+    ctx.resume().catch(() => toast('Tap again to start sound.'));
 }
 function stop() {
   turn++;
@@ -164,9 +165,9 @@ async function buffer(key) {
     throw err;
   }
 }
-async function play(key, button = null, token = turn, limit = 3.5, voice = prefs.voice, cut = null) {
+async function play(key, button = null, token = turn, limit = 3.5, voice = prefs.voice, excerpt = null) {
   const spoken = typeof key === 'number';
-  const own = spoken && prefs.prefer && clips.find((c) => c.line === key);
+  const own = spoken && !excerpt && prefs.prefer && clips.find((c) => c.line === key);
   try {
     const extra = key === 2 ? 8 : key >= 35 ? key - 26 : key >= 27 ? key - 27 : null;
     const alt = spoken && extra !== null;
@@ -176,14 +177,20 @@ async function play(key, button = null, token = turn, limit = 3.5, voice = prefs
       gain = ctx.createGain();
     s.buffer = b;
     const start =
-      spoken && !own ? (alt ? (extra < 8 ? extra * 1.8 : 14.4 + (extra - 8) * 1.5) : points[key]) : 0;
+      spoken && !own
+        ? alt
+          ? extra < 8
+            ? extra * 1.8
+            : 14.4 + (extra - 8) * 1.5
+          : (excerpt?.start ?? points[key])
+        : 0;
     const dur =
       spoken && !own
         ? alt
           ? extra < 8
             ? 1.8
             : 1.5
-          : (cut ?? points[key + 1]) - start
+          : (excerpt?.end ?? points[key + 1]) - start
         : Math.min(limit, b.duration);
 
     const now = ctx.currentTime,
@@ -221,6 +228,7 @@ let page,
   misses = 0,
   round = 0,
   busy = false;
+let guestNumber = 0;
 let clips = [],
   story = [],
   promptLine = 0,
@@ -270,7 +278,11 @@ const progress = (set) =>
 function discover(key) {
   const c = child();
   c.events[key] = (c.events[key] || 0) + 1;
-  if (prefs.rewards && !c.garden.includes(key)) c.garden.push(key);
+  if (prefs.rewards && !c.garden.includes(key)) {
+    c.garden.push(key);
+    if (page !== 'garden' && (c.garden.length === 1 || page === 'farm' || page === 'board'))
+      toast('🌼 ' + soundTitle(key) + ' grew a flower in your garden!');
+  }
   save();
 }
 function tools() {
@@ -316,48 +328,53 @@ function scene(bed) {
     '</div>'
   );
 }
+const soundTitle = (k) => soundMap.get(k)?.name || activities[k]?.[0] || 'Discovery';
 function gardenPage() {
-  const all = child().garden;
-  const rows = Math.max(3, Math.ceil(all.length / 4));
+  const all = child().garden,
+    first = chosen('farm')[0];
+  const rows = Math.ceil(all.length / 4);
+  const hint = !prefs.rewards
+    ? 'Growing is paused. Turn on Grow a garden in Settings to plant more.'
+    : all.length
+      ? 'Tap a flower to hear its sound or visit its game. Try a new sound to grow another!'
+      : 'Tap the picture to hear a sound and grow your first flower!';
+  const flowers = all
+    .map((k, i) => {
+      const sound = soundMap.get(k);
+      const center = sound
+        ? sound.emoji
+        : { story: '📖', who: '💬', copy: '🎶', echo: '🎙️', find: '🔎', bed: '🌙' }[k] || '⭐';
+      return btn(
+        'bloom:' + k,
+        svg(
+          flower(30, 24, ['#ff8176', '#ffcd41', '#fffceb', '#feb1d6', '#dfb3ff'][i % 5], 1.92),
+          '0 0 60 80',
+        ) +
+          '<span>' +
+          center +
+          '</span>',
+        'sprout',
+        'aria-label="' + (sound ? 'Play ' : 'Open ') + escapeText(soundTitle(k)) + '"',
+      );
+    })
+    .join('');
   return (
-    heading(
-      'Explorer ' + (prefs.child + 1),
-      'Sound Garden',
-      prefs.rewards
-        ? all.length
-          ? 'Each new discovery plants a flower. Your garden never wilts.'
-          : 'Meet an animal on the farm to grow your first flower.'
-        : 'Growing is paused in Settings. Your flowers are safe.',
-    ) +
-    '<div class="scene" style="min-height:' +
-    rows * 92 +
+    heading('Explorer ' + (prefs.child + 1), 'Sound Garden', hint) +
+    '<div class="scene plot" style="min-height:' +
+    Math.max(260, rows * 100 + 115) +
     'px">' +
     farm(false, true) +
-    all
-      .map((k, i) =>
-        btn(
-          'bloom:' + k,
-          svg(
-            flower(30, 25, ['#ff7f70', '#ffcf45', '#fffceb', '#fca3c4', '#e2bcff'][i % 5], 1.45),
-            '0 0 60 70',
-          ),
-          'sprout',
-          'aria-label="Revisit ' +
-            k +
-            '" style="left:' +
-            (14 + (i % 4) * 24) +
-            '%;top:' +
-            (rows <= 3 ? 48 + Math.floor(i / 4) * 19 : 8 + (Math.floor(i / 4) * 84) / (rows - 1)) +
-            '%"',
-        ),
-      )
-      .join('') +
+    (all.length
+      ? '<div class="flowers">' + flowers + '</div>'
+      : prefs.rewards
+        ? btn('plant:' + first, picture(first) + '<strong>Tap to grow 🌱</strong>', 'seed')
+        : '') +
     '</div><div class="tray"><h3>' +
     all.length +
     ' flower' +
     (all.length === 1 ? '' : 's') +
     '</h3>' +
-    btn('go:farm', 'Visit farm', 'primary push') +
+    btn('go:farm', 'Explore sounds', 'primary push') +
     '</div>'
   );
 }
@@ -429,23 +446,25 @@ function game() {
     const people = speakers();
     return (
       gameHead('Listen, then choose the person you heard.') +
-      (people.length < 2
-        ? '<div class="panel stack"><h3>' +
-          people.length +
-          ' of 2 voices ready</h3><p>Two people can play on one device. Record your voice and invite a guest to record theirs. Each speaker counts once.</p>' +
-          (people.includes('me')
-            ? '<strong>✓ Your voice is ready</strong>'
-            : btn('add', icon('mic') + 'Record my voice', 'primary')) +
-          (people.includes('guest')
-            ? '<strong>✓ Guest voice is ready</strong>'
-            : btn('guest', icon('mic') + 'Record a guest', 'primary')) +
-          '<p>These recordings last until reload. To play with shared messages, open your family and select Who’s That? there.</p>' +
-          btn('go:family', 'Open shared messages') +
-          '</div>'
-        : challenge() +
+      (people.length >= 2
+        ? challenge() +
           '<div class="grid">' +
-          people.map((i) => btn('guess:' + i, speakerName(i), 'tile')).join('') +
-          '</div>')
+          people.map((i) => btn('guess:' + i, speakerName(i), 'tile speaker')).join('') +
+          '</div>'
+        : '') +
+      '<div class="panel stack"><h3>' +
+      people.length +
+      (people.length === 1 ? ' voice ready' : ' voices ready') +
+      '</h3>' +
+      (people.length === 1 ? '<strong>' + speakerName(people[0]) + '</strong>' : '') +
+      '<p>Play with any two or more people. Try two guests, or open a family with messages from different members. Your voice is optional.</p>' +
+      '<div class="row">' +
+      btn('guest', icon('mic') + 'Record a guest', 'primary') +
+      btn('add', icon('mic') + 'Record my voice') +
+      '</div>' +
+      '<p>Use a different name for each guest. Guest voices stay in this tab until you reload.</p>' +
+      btn('go:family', 'Open family messages') +
+      '</div>'
     );
   }
   return (
@@ -580,7 +599,7 @@ function settings() {
   );
 }
 function speakerName(id) {
-  if (id === 'guest') return 'Guest';
+  if (id.startsWith('guest-')) return escapeText(clips.find((c) => c.author === id).title);
   if (id === 'me' || id === actor) return 'Me';
   return escapeText(group?.members.find((m) => m.id === id)?.name || 'Family');
 }
@@ -832,6 +851,11 @@ async function getTake(type, index) {
     return;
   }
   stop();
+  if (page === 'who') {
+    sequence = [];
+    busy = false;
+    render();
+  }
   const ticket = ++disposal;
   const phrase =
     type === 'own' ? lines[promptLine] : type === 'guest' ? 'Guest recording · no account or upload.' : '';
@@ -937,21 +961,55 @@ async function getTake(type, index) {
         $('#recStatus').textContent =
           peak < 0.045 ? 'A little quiet. Listen before keeping it.' : 'Your take is ready.';
         $('#captureArea').innerHTML =
-          '<div class="stack"><input type="text" maxlength="38" aria-label="Take name"><div class="row">' +
+          '<div class="stack"><label>' +
+          (type === 'guest' ? 'Guest name' : 'Take name') +
+          '<input type="text" maxlength="38" autocomplete="off"></label><div class="row">' +
           btn('audition', 'Listen') +
           btn('keep', 'Keep in tab', 'primary') +
           '</div></div>';
         const field = $('#captureArea input');
-        field.value = type === 'guest' ? 'Guest recording' : phrase || 'My message';
-        $('[data-do="audition"]').onclick = () => {
-          unlock();
+        field.value = type === 'guest' ? 'Guest ' + (guestNumber + 1) : phrase || 'My message';
+        const listen = $('[data-do="audition"]');
+        listen.onclick = async (event) => {
+          event.stopPropagation();
+          const playing = listen.classList.contains('playing');
           stop();
-          play(audio, null, turn, 8);
+          listen.textContent = 'Listen';
+          if (playing) {
+            $('#recStatus').textContent = 'Stopped.';
+            return;
+          }
+          if (prefs.mute || prefs.volume === 0) {
+            $('#recStatus').textContent = 'Sound is off. Keep the take and turn sound on to listen.';
+            return;
+          }
+          unlock();
+          const token = turn;
+          listen.textContent = 'Stop';
+          $('#recStatus').textContent = 'Playing your take…';
+          const heard = await play(audio, listen, token, 8);
+          if (current() && token === turn) {
+            listen.textContent = 'Listen';
+            $('#recStatus').textContent = heard
+              ? 'Play it again or keep it.'
+              : 'Playback failed. Tap Listen to retry.';
+          }
         };
-        $('[data-do="keep"]').onclick = () => {
+        $('[data-do="keep"]').onclick = (event) => {
+          event.stopPropagation();
           if (!current()) return;
+          const title = field.value.trim();
+          if (
+            type === 'guest' &&
+            (!title ||
+              speakers().some((id) => speakerName(id).toLowerCase() === escapeText(title).toLowerCase()))
+          ) {
+            $('#recStatus').textContent = 'Choose a different name for this guest.';
+            field.focus();
+            return;
+          }
           clips.unshift({
-            author: type === 'guest' ? 'guest' : 'me',
+            author: type === 'guest' ? 'guest-' + ++guestNumber : 'me',
             title: field.value.trim() || 'Message',
             line: type === 'own' ? promptLine : null,
             audio,
@@ -1191,11 +1249,15 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (a === 'bloom') {
+  if (a === 'plant' || a === 'bloom') {
     if (!soundMap.has(k)) return navigate(k);
-    if (chosen('farm').includes(k)) return navigate('farm');
-    if (chosen('board').includes(k)) return navigate('board');
-    return play(k, b, t);
+    if (a === 'plant') {
+      discover(k);
+      render();
+    }
+    const bloom = $('[data-do="bloom:' + k + '"]');
+    if (!wasPlaying) await play(k, bloom, t);
+    return;
   }
   if (a === 'tile' && page !== 'story') {
     if (wasPlaying) return;
