@@ -31,7 +31,10 @@
     output = ctx.createGain();
     output.connect(ctx.destination);
     const clip = await buffer('willow');
-    await buffer('theo');
+    report.willow = clip.duration;
+    report.theo = (await buffer('theo')).duration;
+    report.supplement = (await buffer('willow-more')).duration;
+    report.cow = (await buffer('cow')).duration;
     play(25, null, turn, 8, 'willow');
     await new Promise((resolve) => setTimeout(resolve, 50));
     const rendered = await ctx.startRendering();
@@ -40,6 +43,7 @@
       report.seed && report.flower && report.story && report.voices && report.recorder && report.audio;
   } catch (err) {
     report.error = String(err);
+    report.stack = err.stack;
   }
   await window.Capacitor.Plugins.Filesystem.writeFile({
     directory: 'CACHE',

@@ -152,7 +152,10 @@ async function buffer(key) {
       key,
       fetch(src)
         .then((r) => {
-          if (!r.ok) throw Error();
+          // Capacitor serves bundled MP3s as URLResponse, without an HTTP status.
+          const localMedia =
+            location.protocol === 'capacitor:' && src.startsWith('voice/') && r.status === 0;
+          if (!r.ok && !localMedia) throw Error('Audio request failed for ' + key + ' (' + r.status + ')');
           return r.arrayBuffer();
         })
         .then((b) => ctx.decodeAudioData(b)),
