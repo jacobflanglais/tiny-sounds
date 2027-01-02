@@ -117,6 +117,30 @@ def check(page, url, site):
     print('v21 to', version, 'and offline reload passed')
 
 
+def saved_bonus(p, url):
+    p.goto(url)
+    p.wait_for_selector('.sound-tile')
+    p.evaluate("""async () => {
+        const plane=TinyLibrary.createBonus('airplane',true);
+        itemExtras[plane.id]={bonusKey:'airplane'};
+        plane.audio=TinyLibrary.audio('bird');
+        const personal=TinyLibrary.createBonus('lullaby',true);
+        personal.audio=new Blob([new Uint8Array(personal.audio.size)],{type:'audio/mpeg'});
+        await writeBoard([...board,plane,personal]);
+    }""")
+    for _ in range(2):
+        p.reload()
+        p.wait_for_selector('.sound-tile')
+        assert p.evaluate("""async () => {
+            const [plane,personal]=board.slice(-2);
+            const saved=decodeLocal(await storedValue('board'));
+            return savedBonusKey(plane)==='airplane' && savedBonusKey(personal)===null &&
+                (await blobToDataURL(saved.at(-2).audio)).split(',')[1]===BONUS_SOUNDS.airplane &&
+                new Uint8Array(await saved.at(-1).audio.arrayBuffer()).every(n=>n===0);
+        }""")
+    print('Saved Airplane repaired and same-sized personal recording preserved across relaunches')
+
+
 def tile_media(p, url):
     p.goto(url)
     p.wait_for_selector('.sound-tile')
@@ -502,7 +526,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     base = f'http://127.0.0.1:{server.server_port}'
     browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
     errors = []
-    for test, args in [(voice_feedback, (base+'/local/',)), (check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
+    for test, args in [(saved_bonus, (base+'/local/',)), (voice_feedback, (base+'/local/',)), (check, (base+'/app/', site)), (native, (base+'/local/',)), (shared_board, (base+'/local/',)), (tile_media, (base+'/local/',))]:
         context = browser.new_context(has_touch=True, viewport={'width': 390, 'height': 844})
         tab = context.new_page()
         tab.on('pageerror', lambda err: errors.append(str(err)))

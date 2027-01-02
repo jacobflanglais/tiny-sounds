@@ -57,7 +57,7 @@ See [SOUND-CREDITS.md](SOUND-CREDITS.md) for the bundled recordings, modificatio
 
 Hold the gear and open **Account & sync** in the header. Sign in with the same account on each device. Sounds, additional clips, spoken labels, favorites, presets and settings sync when connected. Independent changes can merge automatically. Review competing edits before choosing a board. Restore up to five recent local backups here, even while signed out. See [SYNC.md](SYNC.md) for access controls, data models, and recovery behavior.
 
-## Releases v22–v34
+## Releases v22–v34.1
 
 - **v22** improves interrupted playback, startup, hidden-tab activity and recovery when a cloud board disappears.
 - **v23** adds system, light and dark appearance options and revised navigation.
@@ -70,8 +70,9 @@ Hold the gear and open **Account & sync** in the header. Sign in with the same a
 - **v30** adds optional email sign-in and family invitations on iPhone and iPad. Use the same account for personal devices. To invite another adult, choose Account → Guest links → Invite one recording. They can submit a voice clip in a web browser. Review it before saving to Sounds. Each invitation accepts a single contribution. The update also stores local iOS media as bytes, adds a live microphone waveform and provides variation editing. Noise reduction applies only to newly captured clips and softens pauses without separating overlapping voices.
 - **v31** adds Google sign-in on iOS and permanent editors. Open Account → Family editors and invite the other adult’s sign-in email. They accept in the same menu and choose Open board. Repeat Open board on each device where they want to edit that board. Use Guest links for one-time contributions. See [sync details](SYNC.md).
 - **v32** adds per-sound sync review, optional combination, and recovery of previous boards. Photos fill the Play tile, drawings keep their proportions and the gear hint clears when holding begins. Library previews are exclusive even when Play allows layering. The [checklist](checklist/) tags new results by build and device. See the [validation notes](VALIDATION.md).
-- **v34** unifies the native board and activities under the **Tiny Sounds** Xcode scheme. Tap Explore to play and Board to return. See the [iPhone checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34).
 - **v33** adds Voice Glow on playing tiles and Voice Ring around the active recording button. Both follow the board theme. Playback uses Web Audio or the iOS player meter and never opens the microphone. Calm, Bedtime, high contrast and reduced motion keep feedback still. Existing Xcode exports need the [native upgrade](native/APP-STORE.md) once for playback metering.
+- **v34** unifies the native board and activities under the **Tiny Sounds** Xcode scheme. Tap Explore to play and Board to return. See the [iPhone checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34).
+- **v34.1** repairs saved bonus tiles that contain the exact bytes of a different bundled sound when both original labels match. [Run the iPhone retest](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34.1).
 
 ### Release verification
 

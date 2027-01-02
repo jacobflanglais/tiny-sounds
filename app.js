@@ -253,6 +253,8 @@ const syncAdapter = {
   },
   async replace(items, meta, expected, backup, data, backupLabel) {
     if (this.busy()) throw Object.assign(new Error('Finish editing before downloading account changes.'), { code: 'LOCAL_BUSY' });
+    const extras = data ? data.itemExtras : itemExtras;
+    items = await Promise.all(items.map(item => TinyLibrary.restoreBonus(item, extras?.[item.id]?.bonusKey)));
     const key=await writeBoard(items, { meta, expectedRevision: expected, backup, profile:data, backupLabel });
     if (data) { applyProfile(data); await loadInsights(); }
     $('#media-warning').hidden = true;
@@ -1435,7 +1437,7 @@ function savedBonusKey(item) {
   const key = extrasFor(item).bonusKey;
   const def = TinyLibrary.bonusByKey.get(key) || TinyLibrary.bonusDefinitions.find(d => d.name === item.name && d.emoji === item.emoji);
   if (!def || !item.audio || !/^audio\/(mpeg|mp3)(;|$)/i.test(item.audio.type)) return null;
-  return item.audio.size === TinyLibrary.bonusAudio(def.key).size ? def.key : null;
+  return item.audio === TinyLibrary.bonusAudio(def.key) ? def.key : null;
 }
 function renderSavedCollections() {
   const list = $('#library-list'), categoryInput = $('#library-category');
@@ -2756,6 +2758,7 @@ async function checkMedia(items) {
       // Always use the installed bundle, even if an old IndexedDB reference went stale.
       item = {...item,audio};
     }
+    item = await TinyLibrary.restoreBonus(item, ex.bonusKey, () => { repaired = true; });
     const files = [TinyLibrary.isLibrary(item) ? null : item.audio, item.photo, ex.spokenLabel,
       ...(ex.extraClips || []).map(c=>c.audio)];
     for (const [index,file] of files.entries()) {

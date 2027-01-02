@@ -63,6 +63,26 @@ window.TinyLibrary = (() => {
     if(!bonusAudioCache.has(key))bonusAudioCache.set(key,new Blob([bonusBytes(key)],{type:'audio/mpeg'}));
     return bonusAudioCache.get(key);
   }
+  // Some older boards saved another bundled clip under a bonus tile. A name,
+  // emoji or byte count alone cannot distinguish that from a personal recording.
+  async function restoreBonus(item, key, onSwap) {
+    if (item.kind !== 'custom' || !(item.audio instanceof Blob)) return item;
+    const def = bonusByKey.get(key) || bonusDefinitions.find(d => d.name === item.name && d.emoji === item.emoji);
+    if (!def || item.audio === bonusAudio(def.key)) return item;
+    let actual;
+    try { actual = new Uint8Array(await item.audio.arrayBuffer()); }
+    catch { return item; } // Leave missing media to the existing recovery flow.
+    const matches = data => data.length === actual.length && data.every((v,i) => v === actual[i]);
+    const exact = matches(bonusBytes(def.key));
+    if (!exact) {
+      // Require both original labels before correcting a swapped file.
+      if (item.name !== def.name || item.emoji !== def.emoji) return item;
+      if (!definitions.some(d => matches(bytes(d.key))) &&
+          !bonusDefinitions.some(d => matches(bonusBytes(d.key)))) return item;
+      onSwap?.();
+    }
+    return {...item, audio: bonusAudio(def.key)};
+  }
   function create(key,active=false){
     const d=byKey.get(key);if(!d)throw new Error('Unknown library sound.');
     return {id:d.id,name:d.name,emoji:d.emoji,color:d.color,photo:null,audio:audio(key),demo:true,demoKey:key,demoVersion:d.version,kind:'library',catalogKey:key,active};
@@ -112,5 +132,5 @@ window.TinyLibrary = (() => {
   }
     return '';
   }
-  return Object.freeze({instrumentArt,definitions,bonusDefinitions,presets,palette:pickerPalette,emojiChoices,byKey,bonusByKey,audio,audioBytes,bonusAudio,bonusAudioBytes,create,createBonus,isLibrary,counts,assertLimits,normalize,starter,isStarter});
+  return Object.freeze({restoreBonus,instrumentArt,definitions,bonusDefinitions,presets,palette:pickerPalette,emojiChoices,byKey,bonusByKey,audio,audioBytes,bonusAudio,bonusAudioBytes,create,createBonus,isLibrary,counts,assertLimits,normalize,starter,isStarter});
 })();
