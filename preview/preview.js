@@ -112,7 +112,7 @@ const points = [
 const lines = [
   "Look, we're at the farm. I wonder who's here.",
   'Can you find the cow?',
-  "That's right.",
+  'You found it!',
   "Let's listen again.",
   'Watch me.',
   'Can you make that sound?',
@@ -137,12 +137,15 @@ const lines = [
   "The chirping led them to an apple tree. On a low branch sat three baby birds, fast asleep in Pip's red hat.",
   "Puppy followed the scent to a little wheelbarrow. Three baby birds were tucked inside Pip's red hat.",
   'Pip smiled. He could borrow a hat from Dad. For now, the birds needed his more.',
+  ...newAnimals.map((k) => 'Find the ' + k + '.'),
+  'Nice work!',
+  'Well done!',
 ];
 async function buffer(key) {
   if (typeof key !== 'string') return key;
   if (!buffers.has(key)) {
-    const src = DEMO_SOUNDS[key]
-      ? 'data:audio/mpeg;base64,' + DEMO_SOUNDS[key]
+    const src = soundMap.has(key)
+      ? 'data:audio/mpeg;base64,' + (DEMO_SOUNDS[key] || BONUS_SOUNDS[key])
       : 'voice/' + key + '-spoken.mp3';
     buffers.set(
       key,
@@ -161,17 +164,27 @@ async function buffer(key) {
     throw err;
   }
 }
-async function play(key, button = null, token = turn, limit = 3.5, voice = prefs.voice) {
+async function play(key, button = null, token = turn, limit = 3.5, voice = prefs.voice, cut = null) {
   const spoken = typeof key === 'number';
   const own = spoken && prefs.prefer && clips.find((c) => c.line === key);
   try {
-    const b = await buffer(own ? own.audio : spoken ? voice : key);
+    const extra = key === 2 ? 8 : key >= 35 ? key - 26 : key >= 27 ? key - 27 : null;
+    const alt = spoken && extra !== null;
+    const b = await buffer(own ? own.audio : spoken ? voice + (alt ? '-more' : '') : key);
     if (token !== turn) return false;
     const s = ctx.createBufferSource(),
       gain = ctx.createGain();
     s.buffer = b;
-    const start = spoken && !own ? points[key] : 0;
-    const dur = spoken && !own ? points[key + 1] - start : Math.min(limit, b.duration);
+    const start =
+      spoken && !own ? (alt ? (extra < 8 ? extra * 1.8 : 14.4 + (extra - 8) * 1.5) : points[key]) : 0;
+    const dur =
+      spoken && !own
+        ? alt
+          ? extra < 8
+            ? 1.8
+            : 1.5
+          : (cut ?? points[key + 1]) - start
+        : Math.min(limit, b.duration);
 
     const now = ctx.currentTime,
       end = now + dur;
@@ -239,11 +252,9 @@ const tiles = (list, action = 'tile') =>
     .map((k) =>
       btn(
         action + ':' + k,
-        (prefs.style === 'Art'
-          ? animal(k)
-          : '<span class="emoji">' + emoji[friends.indexOf(k)] + '</span>') + cap(k),
+        picture(k, false, prefs.style === 'Art') + soundMap.get(k).name,
         'tile',
-        'style="background:' + paper[friends.indexOf(k)] + '"',
+        'style="background:' + soundMap.get(k).color + '"',
       ),
     )
     .join('') +
@@ -252,8 +263,8 @@ const progress = (set) =>
   '<div class="progress" aria-label="' +
   set.size +
   ' of 6"><span class="' +
-  friends
-    .map((k) => (set.has(k) ? 'found' : '') + '">' + animal(k, set === asleep && set.has(k)) + '</span>')
+  (set === asleep ? friends : chosen('farm'))
+    .map((k) => (set.has(k) ? 'found' : '') + '">' + picture(k, set === asleep && set.has(k)) + '</span>')
     .join('<span class="') +
   '</div>';
 function discover(key) {
@@ -273,8 +284,13 @@ function scene(bed) {
     heading(
       bed ? 'Bedtime' : 'Sound Safari',
       bed ? 'Goodnight Friends' : 'The little farm',
-      bed ? 'Tap each friend to tuck them in.' : 'Tap an animal to hear its sound.',
-      bed ? '' : btn('go:board', icon('games') + 'Free play'),
+      bed ? 'Tap each friend to tuck them in.' : 'Tap a picture to hear its sound.',
+      bed
+        ? ''
+        : '<div class="row">' +
+            btn('chooseSounds:farm', 'Choose sounds') +
+            btn('go:board', icon('games') + 'Free play') +
+            '</div>',
     ) +
     '<div class="scene ' +
     (bed ? 'night' : '') +
@@ -282,11 +298,11 @@ function scene(bed) {
     (bed ? asleep.size * 0.045 : 0) +
     '">' +
     farm(bed) +
-    friends
+    (bed ? friends : chosen('farm'))
       .map((k) =>
         btn(
           'animal:' + k,
-          animal(k, bed && set.has(k)),
+          picture(k, bed && set.has(k)),
           'critter',
           'aria-label="' + (bed ? 'Tuck in ' : 'Hear ') + k + '"',
         ),
@@ -302,6 +318,7 @@ function scene(bed) {
 }
 function gardenPage() {
   const all = child().garden;
+  const rows = Math.max(3, Math.ceil(all.length / 4));
   return (
     heading(
       'Explorer ' + (prefs.child + 1),
@@ -312,7 +329,9 @@ function gardenPage() {
           : 'Meet an animal on the farm to grow your first flower.'
         : 'Growing is paused in Settings. Your flowers are safe.',
     ) +
-    '<div class="scene">' +
+    '<div class="scene" style="min-height:' +
+    rows * 92 +
+    'px">' +
     farm(false, true) +
     all
       .map((k, i) =>
@@ -328,7 +347,7 @@ function gardenPage() {
             '" style="left:' +
             (14 + (i % 4) * 24) +
             '%;top:' +
-            (48 + Math.floor(i / 4) * 19) +
+            (rows <= 3 ? 48 + Math.floor(i / 4) * 19 : 8 + (Math.floor(i / 4) * 84) / (rows - 1)) +
             '%"',
         ),
       )
@@ -367,17 +386,18 @@ function menu() {
   );
 }
 const gameHead = (desc, action = '') => heading('Activities', activities[page][0], desc, action);
-const stages = ['Discover', 'Explore', 'Learn', 'Create'];
+const stages = levels.map((l) => l.name);
 function game() {
-  const n = stages.indexOf(child().stage),
-    list = friends.slice(0, [2, 2, 4, 6][n]);
+  const list = roundAnimals();
   if (page === 'board')
     return (
       gameHead(
         'The classic soundboard. Tap again to stop.',
         seg('style', { Art: 'Illustrations', Emoji: 'Emoji' }, prefs.style),
       ) +
-      tiles(friends) +
+      btn('chooseSounds:board', 'Choose sounds') +
+      '<br>' +
+      tiles(chosen('board')) +
       '<div class="tray">' +
       btn('go:farm', 'Back to the farm') +
       '</div>'
@@ -410,8 +430,17 @@ function game() {
     return (
       gameHead('Listen, then choose the person you heard.') +
       (people.length < 2
-        ? '<div class="panel stack"><h3>Two familiar voices</h3><p>In Family, record your own message and a guest take, or open a family with two different speakers.</p>' +
-          btn('go:family', 'Record together', 'primary') +
+        ? '<div class="panel stack"><h3>' +
+          people.length +
+          ' of 2 voices ready</h3><p>Two people can play on one device. Record your voice and invite a guest to record theirs. Each speaker counts once.</p>' +
+          (people.includes('me')
+            ? '<strong>✓ Your voice is ready</strong>'
+            : btn('add', icon('mic') + 'Record my voice', 'primary')) +
+          (people.includes('guest')
+            ? '<strong>✓ Guest voice is ready</strong>'
+            : btn('guest', icon('mic') + 'Record a guest', 'primary')) +
+          '<p>These recordings last until reload. To play with shared messages, open your family and select Who’s That? there.</p>' +
+          btn('go:family', 'Open shared messages') +
           '</div>'
         : challenge() +
           '<div class="grid">' +
@@ -427,7 +456,12 @@ function game() {
       page === 'find' ? seg('mode', { sound: 'Sound', name: 'Name' }, mode) : '',
     ) +
     challenge() +
-    tiles(list, 'guess')
+    '<div id="answers">' +
+    tiles(list, 'guess') +
+    '</div><div class="tray wrap">' +
+    btn('chooseSounds:find', 'Choose animals') +
+    btn('go:settings', level().name + ' · Level') +
+    '</div>'
   );
 }
 const challenge = () =>
@@ -484,6 +518,23 @@ function toggle(k, t) {
     '></label>'
   );
 }
+function levelGuide() {
+  return (
+    levels
+      .map(
+        (l) =>
+          '<p class="level ' +
+          (level() === l ? 'current' : '') +
+          '"><strong>' +
+          l.name +
+          '</strong> ' +
+          l.description +
+          '</p>',
+      )
+      .join('') +
+    '<p>Find a Friend and Copy the Pattern share this level. Patterns grow every two completed rounds.</p>'
+  );
+}
 function settings() {
   const events = child().events;
   return (
@@ -494,7 +545,11 @@ function settings() {
     stages
       .map((s) => '<option ' + (child().stage === s ? 'selected' : '') + '>' + s + '</option>')
       .join('') +
-    '</select></label><p>Discover and Explore start with two choices. Learn adds four, Create offers six. You can change this at any time.</p></div>' +
+    '</select></label><div id="levels">' +
+    levelGuide() +
+    '</div>' +
+    btn('chooseSounds:find', 'Choose matching animals') +
+    '</div>' +
     '<div class="panel stack"><div class="bar"><h3>Narrator · ' +
     cap(prefs.voice) +
     '</h3>' +
@@ -511,13 +566,14 @@ function settings() {
     '<div class="panel"><h3>Play insights · Explorer ' +
     (prefs.child + 1) +
     '</h3><p>' +
-    friends.filter((k) => events[k]).length +
-    ' of 6 animals explored. ' +
+    animals.filter(({ key }) => events[key]).length +
+    ' of ' +
+    animals.length +
+    ' animals explored. ' +
     (Object.keys(events).length
       ? 'Most revisited · ' + cap(Object.keys(events).sort((a, b) => events[b] - events[a])[0])
       : 'Try the farm to begin.') +
     '</p></div>' +
-    '<details><summary>What’s coming first?</summary><p>First test · Farm, natural narration, simpler matching and clearer guidance.</p><p>Next · Family voices, Echo Echo, Garden and bedtime, based on feedback. Keep family access and accessibility in the core.</p><p>Later · Try more worlds, expanded stories and instrument packs before considering paid extras.</p></details>' +
     '<details><summary>Preview privacy & credits</summary><p>Settings and discoveries stay in this browser. Local takes disappear on reload. Only messages you explicitly share in Family go to your private family space. They stay there until deleted. No audio goes to a voice provider. <a href="../SOUND-CREDITS.md">Sound credits</a></p></details>' +
     btn('feedback', 'Save my feedback') +
     '</div>'
@@ -594,11 +650,12 @@ function render() {
 }
 function route() {
   close();
-  page = location.hash.slice(1);
+  page = location.hash.slice(1) || (joining ? 'family' : 'farm');
   if (!['family', 'who'].includes(page)) lockFamily();
   if (!Object.hasOwn(activities, page) && !Object.hasOwn(tabs, page)) page = 'farm';
   sequence = [];
   busy = false;
+  wholeStory = false;
   story = [];
   round = 0;
   misses = 0;
@@ -649,16 +706,17 @@ async function startRound(repeat = false) {
   const t = turn;
   busy = true;
   const who = page === 'who',
-    copy = page === 'copy',
-    n = stages.indexOf(child().stage);
-  const pool = who ? speakers() : friends.slice(0, [2, 2, 4, 6][n]);
+    copy = page === 'copy';
+  if (!who && !repeat) {
+    matchList = roundAnimals();
+    $('#answers').innerHTML = tiles(matchList, 'guess');
+    setAnswers(false);
+  }
+  const pool = who ? speakers() : matchList;
   const pick = () => pool[Math.floor(Math.random() * pool.length)];
   if (!repeat || !sequence.length) {
     const last = promptIndex;
-    sequence = Array.from(
-      { length: copy ? Math.min(1 + Math.floor(round / 2), [1, 2, 3, 4][n]) : 1 },
-      pick,
-    );
+    sequence = Array.from({ length: copy ? Math.min(1 + Math.floor(round / 2), level().steps) : 1 }, pick);
     if (sequence[0] === last) sequence[0] = pool[(pool.indexOf(last) + 1) % pool.length];
     promptIndex = sequence[0];
     misses = 0;
@@ -692,7 +750,13 @@ async function startRound(repeat = false) {
       }
       if (t !== turn) return;
     }
-    const key = who ? speech : copy || mode === 'sound' ? k : 9 + friends.indexOf(k);
+    const key = who
+      ? speech
+      : copy || mode === 'sound'
+        ? k
+        : friends.includes(k)
+          ? 9 + friends.indexOf(k)
+          : 27 + newAnimals.indexOf(k);
     const tile = document.querySelector('[data-do="guess:' + k + '"]');
     if (copy) tile.classList.add('hint');
     const heard = await play(key, null, t, who ? 5 : 1.55);
@@ -749,12 +813,13 @@ async function guess(k, button) {
   }
   discover(page);
   round++;
-  $('#instruction').textContent = ['You found it!', 'You did it!', 'Nicely done!'][(round - 1) % 3];
+  const praise = [2, 35, 36][(round - 1) % 3];
+  $('#instruction').textContent = lines[praise];
   setAnswers(false);
   $('#round').disabled = true;
   $('#round').textContent = 'Next clue';
   sequence = [];
-  if (prefs.cheer) await play(2, button, t);
+  if (prefs.cheer) await play(praise, button, t);
   else await delay(500);
   if (t === turn) {
     busy = false;
@@ -968,6 +1033,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-do]');
   if (!b) return;
   const [a, k] = b.dataset.do.split(':');
+  if (['chooseSounds', 'pick', 'clear', 'all', 'defaults', 'apply'].includes(a)) return pickerAction(a, k);
   if (a === 'close') return close();
   if (a === 'go') return navigate(k);
   if (a === 'sound') {
@@ -1013,6 +1079,7 @@ document.addEventListener('click', async (e) => {
   }
   if (a === 'voices') {
     stopBand();
+    stopStory();
     busy = false;
     if ($('#round')) {
       sequence = [];
@@ -1124,7 +1191,12 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (a === 'bloom') return navigate(friends.includes(k) ? 'farm' : k);
+  if (a === 'bloom') {
+    if (!soundMap.has(k)) return navigate(k);
+    if (chosen('farm').includes(k)) return navigate('farm');
+    if (chosen('board').includes(k)) return navigate('board');
+    return play(k, b, t);
+  }
   if (a === 'tile' && page !== 'story') {
     if (wasPlaying) return;
     discover(k);
@@ -1137,7 +1209,8 @@ document.addEventListener('click', async (e) => {
     if (page === 'echo' && t === turn && prefs.guide) await play(5, null, t);
     return;
   }
-  if (page === 'story' && ['read', 'replay', 'choose', 'undo'].includes(a)) return storyAction(a, k, t);
+  if (page === 'story' && ['read', 'replay', 'choose', 'undo', 'stopStory'].includes(a))
+    return storyAction(a, k, t);
 });
 document.addEventListener('input', ({ target: x }) => {
   if (x.id === 'tempo') {
@@ -1156,6 +1229,7 @@ document.addEventListener('change', ({ target: x }) => {
   }
   if (x.id === 'stage') {
     child().stage = x.value;
+    $('#levels').innerHTML = levelGuide();
     save();
   }
   if (x.dataset.pref) {
@@ -1165,3 +1239,4 @@ document.addEventListener('change', ({ target: x }) => {
   }
 });
 route();
+resumeInvitation();

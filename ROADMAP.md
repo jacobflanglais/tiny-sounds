@@ -4,7 +4,9 @@
 
 ## Family invitations
 
-Open Family → Invite or manage family. Sign in or create and verify an account. For Google, use the main app in the same browser first. Choose Invite an adult, enter their sign-in email and copy the Family link. No email invitation is sent. The recipient opens Family with that verified account and accepts within seven days. A pending invitation never creates a member. Use Refresh to pick up changes. To rejoin an accepted family after signing in, choose Open family.
+Open Family → Invite or manage family. Sign in and choose Invite an adult. Enter the email they will use for Tiny Sounds. Choose Email invitation and send the draft in your mail app, or copy and share the link. They have seven days to open it, sign in or create an account, verify their email and choose Accept invitation. Guests can record without joining. A pending invitation never creates a member. Use Refresh to pick up changes. To rejoin an accepted family after signing in, choose Open family.
+
+For signup and Google redirects, allow `https://jacobflanglais.github.io/tiny-sounds/preview/?join=1` in Supabase Auth. Open verification links in the browser that started signup. If verification opens the main app or another browser, reopen the invitation and sign in with the verified address.
 
 Recording alone saves nothing to the server. Guest takes stay in the tab and never add a member. Reloading clears local takes. Selecting Share on your own message and confirming uploads it to the selected family. All current and future members can hear shared messages. Members see one another’s email names. Only authors can delete their own shared messages. Leaving or revocation hides their messages, which can be deleted or become visible again on rejoining. Use Lock controls on a shared device.
 
@@ -12,9 +14,9 @@ Recording alone saves nothing to the server. Guest takes stay in the tab and nev
 
 1. Let the child explore the farm without coaching. Observe which objects they try, whether they notice that an animal responded and whether they return to a favorite. Six discoveries are optional.
 2. A grown-up can open the microphone icon to compare Willow and Theo on the same line. Try a word, a playful prompt and a bedtime phrase. Test the preferred narrator against a family take. Check intelligibility, tone and volume on the phone speaker. The generated voices are style experiments from Sound. Before commercial distribution, choose the production voice and confirm its licensing and disclosure requirements.
-3. Try Activities → Find a Friend with sound and name prompts. Try Copy the Pattern twice. Check whether the child understands whose turn it is. Look for a helpful hint after two misses.
-4. Choose Play → Free play to compare illustrated and emoji tiles. Rotate the phone, try larger text and check that stopping a sound stays easy.
-5. Explore the optional activities separately. In Family, record a message and a guest take before trying Who’s That? Use a test phrase and avoid identifying details. Try Echo Echo. In Story Adventures, compare the pond and barn routes, then choose different endings. Check that an adult can decline microphone use without losing free play.
+3. Try Activities → Find a Friend with sound and name prompts. Try Copy the Pattern twice. Check whether the child understands whose turn it is. Look for a helpful hint after two misses. Use Choose animals to set the pool. The level guide in Settings explains how many choices appear and how patterns grow.
+4. Choose Play → Free play to compare illustrated and emoji tiles. Rotate the phone, try larger text and check that stopping a sound stays easy. Use Choose sounds on the farm and in Free play to save separate selections for each explorer.
+5. Explore the optional activities separately. In Who’s That?, record your own message and a guest take to play with just one account. Use a test phrase and avoid identifying details. Try Echo Echo. In Story Adventures, compare the pond and barn routes, then choose different endings. Hear your whole adventure should read your chosen route continuously on a single page. Check that an adult can decline microphone use without losing free play.
 6. In Settings choose Save my feedback. Share the downloaded notes with the test device, the activity that felt easiest and the first confusing moment. The preview never submits this file.
 
 ## Flexible release order

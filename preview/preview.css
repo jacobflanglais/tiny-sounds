@@ -959,3 +959,114 @@ dialog form {
     serif;
   text-align: center;
 }
+.level {
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.level strong {
+  display: block;
+  color: var(--green);
+}
+.level.current {
+  background: var(--soft);
+  box-shadow: inset 3px 0 var(--green);
+}
+.picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.picker button {
+  justify-content: start;
+  font-size: 14px;
+  min-width: 0;
+  text-align: left;
+  border-radius: 15px;
+  padding: 10px;
+}
+.picker span {
+  font-size: 22px;
+}
+.apply,
+.playback {
+  position: sticky;
+  z-index: 1;
+  background: var(--paper);
+  padding-block: 10px;
+}
+.apply {
+  bottom: -1px;
+}
+.playback {
+  top: env(safe-area-inset-top);
+}
+.critter .emoji {
+  font-size: min(18cqw, 19cqh);
+  filter: drop-shadow(0 3px 4px #0002);
+}
+.progress .emoji {
+  font-size: clamp(18px, 4vw, 30px);
+  display: grid;
+  place-items: center;
+}
+.chapter {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-radius: 18px;
+  padding: 16px 10px;
+}
+.chapter svg {
+  width: 18%;
+  max-width: 104px;
+  flex: none;
+}
+.chapter.reading {
+  background: var(--soft);
+}
+.chapter p {
+  flex: 1;
+}
+.sprout {
+  max-width: 85px;
+}
+@media (max-width: 700px) {
+  .chapter {
+    padding: 9px 4px;
+  }
+  .chapter p {
+    font-size: 17px;
+  }
+  .heading .row {
+    flex-wrap: wrap;
+  }
+  .heading .row button {
+    font-size: 14px;
+    padding: 9px 14px;
+  }
+  .playback {
+    gap: 5px;
+  }
+  .playback button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+  .picker button {
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+.mail {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+  background: var(--green);
+  color: var(--bg);
+  padding: 10px 16px;
+  border-radius: 26px;
+}
+#invites {
+  margin-bottom: 15px;
+}

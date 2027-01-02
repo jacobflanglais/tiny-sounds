@@ -42,16 +42,72 @@ function redHat(found = false) {
         : ''),
   );
 }
+let wholeStory = false;
+const questionCuts = { 16: 30.1, 17: 37.16, 18: 41.92, 23: 71.93 };
+function storyPicture(id) {
+  return id === 16 || id >= 24
+    ? redHat(id >= 24)
+    : animal(['duck', 'cow', 'duck', 'pig', 'horse', 'sheep'][id - 17]);
+}
+function fullPage() {
+  const content = [16, ...story]
+    .map((id) => {
+      const text = passage(id)
+        .map((n) => (questionCuts[n] ? lines[n].replace(/ [^.!?]+\?$/, '') : lines[n]))
+        .join(' ');
+      return (
+        '<section class="chapter">' + storyPicture(id) + '<p class="passage">' + text + '</p></section>'
+      );
+    })
+    .join('');
+  return (
+    gameHead('Pip and the missing hat') +
+    '<article class="panel stack"><div class="bar playback">' +
+    btn('replay', icon('play') + 'Play story', 'primary', 'id="whole-control"') +
+    btn('again', 'Start over') +
+    '</div>' +
+    content +
+    '</article>'
+  );
+}
+async function replayStory(t) {
+  wholeStory = true;
+  render();
+  window.scrollTo(0, 0);
+  const control = $('#whole-control');
+  control.dataset.do = 'stopStory';
+  control.innerHTML = icon('stop') + 'Stop story';
+  const chapters = [16, ...story];
+  for (const [pos, id] of chapters.entries()) {
+    if (t !== turn) return;
+    const section = document.querySelectorAll('.chapter')[pos];
+    section.classList.add('reading');
+    for (const n of passage(id)) {
+      if (t !== turn) return;
+      if (!(await play(n, null, t, 8, prefs.voice, questionCuts[n]))) {
+        if (t === turn) stopStory();
+        return;
+      }
+    }
+    section.classList.remove('reading');
+  }
+  if (t === turn) stopStory();
+}
+function stopStory() {
+  const control = $('#whole-control');
+  if (!control) return;
+  control.dataset.do = 'replay';
+  control.innerHTML = icon('play') + 'Play story';
+  $('.reading')?.classList.remove('reading');
+}
 function storyPage() {
+  if (wholeStory) return fullPage();
   const id = story.at(-1) || 16;
   const options = choices(id);
   const paragraph = passage(id)
     .map((n) => lines[n])
     .join(' ');
-  const pic =
-    id === 16 || id >= 24
-      ? redHat(id >= 24)
-      : animal(['duck', 'cow', 'duck', 'pig', 'horse', 'sheep'][id - 17]);
+  const pic = storyPicture(id);
   return (
     gameHead('Pip and the missing hat') +
     '<section class="panel stack"><div class="bar"><small>Page ' +
@@ -89,24 +145,8 @@ async function narrate(id, t) {
   return true;
 }
 async function storyAction(action, k, t) {
-  if (action === 'replay') {
-    const trail = [16, ...story];
-    for (const id of trail) {
-      if (t !== turn) return;
-      const pic = $('.picture');
-      pic.innerHTML =
-        id === 16 || id >= 24
-          ? redHat(id >= 24)
-          : animal(['duck', 'cow', 'duck', 'pig', 'horse', 'sheep'][id - 17]);
-      $('.passage').textContent = passage(id)
-        .map((n) => lines[n])
-        .join(' ');
-      $('.picture').classList.add('playing');
-      if (!(await narrate(id, t))) break;
-    }
-    if (t === turn) render();
-    return;
-  }
+  if (action === 'replay') return replayStory(t);
+  if (action === 'stopStory') return stopStory();
   if (action === 'undo') story.pop();
   if (action === 'choose') {
     const choice = choices(story.at(-1) || 16).find(([dest]) => dest === Number(k));
