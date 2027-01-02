@@ -1199,3 +1199,6 @@ dialog form {
     display: none;
   }
 }
+.picker .tile-symbol {width:1.3em}
+.sprout .tile-symbol {width:82%;height:auto}
+.progress .tile-symbol {width:95%}

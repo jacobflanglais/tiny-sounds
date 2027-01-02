@@ -50,7 +50,7 @@ jobs:
           ID=$(xcrun simctl list devices available | awk '/${{ matrix.device }}/ && !found && match($0, /[A-F0-9-]{36}/) {print substr($0,RSTART,RLENGTH); found=1}')
           xcrun simctl boot "$ID"
           BUNDLE=com.jacobflanglais.tinyvoice33qa
-          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/testbuild" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -30
+          xcodebuild -project App.xcodeproj -scheme "Tiny Sounds" -configuration Debug -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/testbuild" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -30
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" "$RUNNER_TEMP/testbuild/Build/Products/Debug-iphonesimulator/App.app"
           xcrun simctl launch "$ID" "$BUNDLE"

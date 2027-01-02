@@ -52,6 +52,8 @@ const defaults = {
   cheer: true,
   prefer: true,
 };
+const activityCap = Math.min(0.75, window.tinyPlay?.limits.volume ?? 0.75);
+const activityQuiet = () => prefs.quiet || !!window.tinyPlay?.limits.quiet;
 let prefs;
 try {
   prefs = { ...defaults, ...JSON.parse(localStorage.getItem('ts-design-1')) };
@@ -91,7 +93,7 @@ function unlock() {
     output = ctx.createGain();
     output.connect(ctx.destination);
   }
-  output.gain.value = prefs.mute ? 0 : Math.min(0.75, prefs.volume) * (page === 'bed' ? 0.38 : 1);
+  output.gain.value = prefs.mute ? 0 : Math.min(activityCap, prefs.volume) * (page === 'bed' ? 0.38 : 1);
   if (ctx.state === 'suspended' || ctx.state === 'interrupted')
     ctx.resume().catch(() => toast('Tap again to start sound.'));
 }
@@ -239,7 +241,7 @@ let clips = [],
   disposal = 0;
 
 const tabs = {
-  farm: 'Play',
+  farm: window.tinyPlay ? 'Farm' : 'Play',
   games: 'Activities',
   garden: 'Garden',
   family: 'Family',
@@ -345,7 +347,7 @@ function gardenPage() {
     .map((k, i) => {
       const sound = soundMap.get(k);
       const center = sound
-        ? sound.emoji
+        ? TinyLibrary.instrumentArt(k) || sound.emoji
         : { story: '📖', who: '💬', copy: '🎶', echo: '🎙️', find: '🔎', bed: '🌙' }[k] || '⭐';
       return btn(
         'bloom:' + k,
@@ -465,7 +467,7 @@ function game() {
       btn('guest', icon('mic') + 'Record a guest', 'primary') +
       btn('add', icon('mic') + 'Record my voice') +
       '</div>' +
-      '<p>Use a different name for each guest. Guest voices stay in this tab until you reload.</p>' +
+      '<p>Use a different name for each guest. Guest voices clear when you leave activities.</p>' +
       btn('go:family', 'Open family messages') +
       '</div>'
     );
@@ -526,7 +528,7 @@ function voicePanel() {
       )
       .join('') +
     btn('own', icon('mic') + 'Record this phrase') +
-    '<p class="note">Family takes stay in this tab until reload. Your recording takes priority for this line.</p></div>'
+    '<p class="note">Temporary takes clear when you leave activities. Your recording takes priority for this line.</p></div>'
   );
 }
 function toggle(k, t) {
@@ -560,7 +562,7 @@ function levelGuide() {
 function settings() {
   const events = child().events;
   return (
-    heading('Grown-ups', 'Settings', 'This preview has its own local settings.') +
+    heading('Grown-ups', 'Settings', 'These settings apply to activities on this device.') +
     '<div class="stack"><div class="panel stack"><div class="bar"><h3>Child profile</h3>' +
     seg('child', { 0: 'Explorer 1', 1: 'Explorer 2' }, String(prefs.child)) +
     '</div><label class="bar">Matching level<select id="stage">' +
@@ -576,8 +578,10 @@ function settings() {
     cap(prefs.voice) +
     '</h3>' +
     btn('voices', 'Compare voices') +
-    '</div><label>Volume limit<input id="volume" type="range" min=".1" max=".75" step=".05" value="' +
-    prefs.volume +
+    '</div><label>Volume limit<input id="volume" type="range" min=".1" max="' +
+    activityCap +
+    '" step=".05" value="' +
+    Math.min(activityCap, prefs.volume) +
     '"></label>' +
     toggle('prefer', 'Prefer family phrases') +
     toggle('guide', 'Spoken guidance') +
@@ -596,8 +600,8 @@ function settings() {
       ? 'Most revisited · ' + cap(Object.keys(events).sort((a, b) => events[b] - events[a])[0])
       : 'Try the farm to begin.') +
     '</p></div>' +
-    '<details><summary>Preview privacy & credits</summary><p>Settings and discoveries stay in this browser. Local takes disappear on reload. Only messages you explicitly share in Family go to your private family space. They stay there until deleted. No audio goes to a voice provider. <a href="../SOUND-CREDITS.md">Sound credits</a></p></details>' +
-    btn('feedback', 'Save my feedback') +
+    '<details><summary>Activity privacy & credits</summary><p>Settings and discoveries stay on this device. Local takes disappear on reload. Only messages you explicitly share in Family go to your private family space. They stay there until deleted. No audio goes to a voice provider. <a href="../SOUND-CREDITS.md">Sound credits</a></p></details>' +
+    (window.tinyPlay ? '' : btn('feedback', 'Save my feedback')) +
     '</div>'
   );
 }
@@ -639,7 +643,7 @@ dialog.oncancel = (e) => {
 };
 function render() {
   fitScene.disconnect();
-  document.body.classList.toggle('calm', prefs.quiet);
+  document.body.classList.toggle('calm', activityQuiet());
   tools();
   const active = page === 'board' ? 'farm' : page in tabs ? page : 'games';
   $('nav').innerHTML = Object.entries(tabs)
@@ -849,6 +853,7 @@ async function guess(k, button) {
   }
 }
 async function getTake(type, index) {
+  if (window.tinyPlay && !(await window.tinyPlay.allowRecording())) return;
   if (type !== 'imitate' && clips.filter((c) => !c.remote).length >= 24) {
     toast('Remove a take before adding another.');
     return;
@@ -950,7 +955,7 @@ async function getTake(type, index) {
           await delay(60);
         }
         if (!current() || rec.state !== 'recording') return;
-        if (!prefs.quiet && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        if (!activityQuiet() && !matchMedia('(prefers-reduced-motion: reduce)').matches)
           button.style.setProperty('--meter', 3 + Math.min(12, 100 * rms) + 'px');
         frame = requestAnimationFrame(draw);
       };
@@ -994,7 +999,7 @@ async function getTake(type, index) {
           (type === 'guest' ? 'Guest name' : 'Take name') +
           '<input type="text" maxlength="38" autocomplete="off"></label><div class="row">' +
           btn('audition', 'Listen') +
-          btn('keep', 'Keep in tab', 'primary') +
+          btn('keep', 'Keep for now', 'primary') +
           '</div></div>';
         const field = $('#captureArea input');
         field.value = type === 'guest' ? 'Guest ' + (guestNumber + 1) : phrase || 'My message';
@@ -1046,7 +1051,7 @@ async function getTake(type, index) {
 
           close();
           render();
-          toast('Saved in this tab');
+          toast('Ready for this session');
         };
       } catch (e) {
         if (current()) {
@@ -1326,7 +1331,7 @@ document.addEventListener('change', ({ target: x }) => {
   if (x.dataset.pref) {
     prefs[x.dataset.pref] = x.checked;
     save();
-    document.body.classList.toggle('calm', prefs.quiet);
+    document.body.classList.toggle('calm', activityQuiet());
   }
 });
 route();

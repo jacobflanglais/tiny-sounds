@@ -242,12 +242,13 @@ Voice Ring follows my voice for main sounds, variations and spoken names.
 Stopping or canceling recording clears the ring.
 Reduce Motion, Calm, high contrast and Bedtime keep feedback still.`);
 const $=id=>document.getElementById(id);
-const nativePlay=new URLSearchParams(location.search).get('preview')==='ios';
+const unified=new URLSearchParams(location.search).get('build')==='34';
+const nativePlay=unified||new URLSearchParams(location.search).get('preview')==='ios';
 const playPreview=nativePlay||new URLSearchParams(location.search).get('preview')==='play';
 if(playPreview){
   sections.length=0;
-  $('build').value=nativePlay?'Tiny Sounds Play · Xcode':'Play preview d503093 · Safari';
-  document.title='Tiny Sounds · Play preview on iPhone';
+  $('build').value=unified?'34 · Tiny Sounds':nativePlay?'Tiny Sounds Play · Xcode':'Play preview d503093 · Safari';
+  document.title=unified?'Tiny Sounds · v34 iPhone':'Tiny Sounds · Play preview on iPhone';
   const link=document.createElement('a');
   link.textContent='Open play preview ↗';
   link.href='../preview/';
@@ -255,7 +256,24 @@ if(playPreview){
   link.rel='noopener';
   link.style.cssText='display:block;color:inherit;margin:10px 0;padding:12px 0;font-weight:700';
   if(!nativePlay)$('session').before(link);
-  if(nativePlay)group('Xcode launch','Select Tiny Sounds Play and your iPhone in Xcode. Use the real phone for recording. Add your device, iOS version and build revision in Test details.',`
+  if(unified){
+    group('Tiny Sounds · v34','Enter the device and iOS version in Test details. Use the physical phone for touch and audio. Keep old results in the earlier checklist.',`
+Your original board opens with the expected player, sounds and favorites.
+A gear tap followed by a hold shows one hint at a time. Neither gesture plays a tile.
+Explore opens Activities. Farm and Garden work and Board takes you back to your original tiles.
+Rotate the phone. Explore and the gear stay clear of the tiles.
+Set a low volume ceiling on the board. Activities respect it.
+Restart offline. The board, activities, voices and animal sounds work. Reconnect afterward.`);
+    group('Board retests','Use temporary recordings and avoid replacing existing photos.',`
+Dad’s picture or drawing stays clear during playback with six tiles, in both orientations.
+Puppy stops when you preview Kitty, including with layering enabled.
+Saved built-in sounds have a single clear entry. Whistle and Xylophone look right on the board and in Explore.
+Typed initials stay legible in dark and light appearance.
+A temporary M4A and WAV can each be selected, previewed and saved.
+A short video produces the expected audio excerpt.
+A new main recording, spoken name and variation play after relaunch.
+Use test data on a second account or device to check sync, conflict review and recovery. Mark Blocked if unavailable.`);
+  }else if(nativePlay)group('Xcode launch','Select Tiny Sounds Play and your iPhone in Xcode. Use the real phone for recording. Add your device, iOS version and build revision in Test details.',`
 The app opens the farm directly and stays inside Tiny Sounds.
 Board opens my usual play screen with my saved sounds.
 Grown-ups → Modes → Open Play preview returns to the farm.
@@ -281,7 +299,7 @@ Theo · Barn, Sheep and Chirping lead to a red sock and birds in an apple tree.
 Go back and change the ending. The recap follows the new choice.
 The story reads continuously with no repeated questions. Stop and replay work.`);
 }
-const key=nativePlay?'tiny-sounds.qa.play.ios.1':playPreview?'tiny-sounds.qa.play.5850f04':'tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
+const key=unified?'tiny-sounds.qa.unified.34':nativePlay?'tiny-sounds.qa.play.ios.1':playPreview?'tiny-sounds.qa.play.5850f04':'tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
 const metadata=['build','date','device','ios','general'];
 const base=sections.flatMap((s,i)=>s.rows.map((title,n)=>({i,id:(i+1)+'.'+(n+1),title})));
 const now=new Date();

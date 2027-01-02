@@ -28,7 +28,7 @@
     report.recorder =
       !!window.tinyPlay && typeof window.Capacitor.Plugins.SoundRecorder?.start === 'function';
     report.board =
-      !!$('.return-board') && (await (await fetch('../board.html')).text()).includes('Open Play preview');
+      !!$('.return-board') && (await (await fetch('../index.html')).text()).includes('id="gear"');
     report.google = typeof window.Capacitor.Plugins.GoogleLogin?.open === 'function';
     // Render a real excerpt through the same mixer without needing a hardware output device.
     ctx = new OfflineAudioContext(1, 44100, 44100);

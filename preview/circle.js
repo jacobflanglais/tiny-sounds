@@ -109,14 +109,14 @@ function familyPage() {
     btn('add', icon('mic') + 'New message', 'primary') +
     btn('guest', 'Guest recording') +
     '</div>' +
-    '<p>These takes stay in this tab until you reload. Guest takes are never uploaded.</p>' +
+    '<p>These takes clear when you leave activities. Guest takes are never uploaded.</p>' +
     local +
     '</div>' +
     (group
       ? groupPage()
       : joining
         ? ''
-        : '<div class="panel stack"><h3>Family accounts</h3><p>Invite an adult with their own verified email. Only accepted accounts join. This preview never grants board editing rights.</p>' +
+        : '<div class="panel stack"><h3>Family accounts</h3><p>Invite an adult with their own verified email. Only accepted accounts join. Sharing messages leaves board editing permissions unchanged.</p>' +
           btn('manage', 'Invite or manage family', 'primary') +
           '</div>') +
     btn('go:who', 'Play Who’s That?') +

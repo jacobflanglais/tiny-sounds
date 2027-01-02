@@ -99,5 +99,18 @@ window.TinyLibrary = (() => {
     const active=items.filter(item=>item.active!==false);
     return active.length===4&&active.every((item,index)=>item.catalogKey===definitions[index].key&&item.name===definitions[index].name);
   }
-  return Object.freeze({definitions,bonusDefinitions,presets,palette:pickerPalette,emojiChoices,byKey,bonusByKey,audio,audioBytes,bonusAudio,bonusAudioBytes,create,createBonus,isLibrary,counts,assertLimits,normalize,starter,isStarter});
+  function instrumentArt(key, value = bonusByKey.get(key)?.emoji) {
+  if ((key==='xylophone' && value==='🎶') || (key==='whistle' && value==='📣')) {
+    // Fixed vector artwork keeps legacy emoji values compatible with saved boards.
+    const art=key==='xylophone'
+      ? '<path d="M8 29h80M8 69h80" stroke="#674331" stroke-width="6"/>'+
+        ['#e95b43','#ff9535','#fada4a','#48ba83','#469dd7','#9869da'].map((color,i)=>
+          `<rect x="${4+i*15}" y="${12+i*4}" width="13" height="${74-i*8}" rx="4" fill="${color}" stroke="#382b24" stroke-width="1.5"/><circle cx="${10.5+i*15}" cy="48" r="2" fill="#49382c"/>`).join('')+
+        '<path d="M50 10 85 39" stroke="#613f30" stroke-width="5" stroke-linecap="round"/><circle cx="48" cy="9" r="8" fill="#c84132" stroke="#613f30" stroke-width="2"/>'
+      : '<g transform="rotate(-20 48 48)" stroke="#243e37" stroke-width="4" stroke-linejoin="round"><circle cx="11" cy="48" r="8" fill="none"/><path fill="#ffb744" d="M34 24H89V42L58 47A24 24 0 1 1 34 24Z"/><circle cx="34" cy="48" r="13" fill="#ff754d"/><path d="M42 25H57V33H42Z" fill="#243e37"/></g>';
+    return '<svg class="tile-symbol" aria-hidden="true" viewBox="0 0 96 96" style="stroke:none">'+art+'</svg>';
+  }
+    return '';
+  }
+  return Object.freeze({instrumentArt,definitions,bonusDefinitions,presets,palette:pickerPalette,emojiChoices,byKey,bonusByKey,audio,audioBytes,bonusAudio,bonusAudioBytes,create,createBonus,isLibrary,counts,assertLimits,normalize,starter,isStarter});
 })();

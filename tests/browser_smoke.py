@@ -463,6 +463,30 @@ def native(page, url):
     print('Save, star, unstar, variation trim, delete, persistence and restore passed')
     print('Device voice, label timing, recording playback, export, cancel and shuffle passed')
     print('Picker cancellation, icon creation, recording bridge, swap, quiet ending and gate persistence passed')
+    page.reload()
+    page.wait_for_selector('#explore-activities')
+    for w,h in [(320,650),(390,844),(844,390),(1024,768)]:
+        page.set_viewport_size({'width':w,'height':h})
+        assert page.evaluate('''()=>{
+          const button=document.querySelector('#explore-activities').getBoundingClientRect();
+          return [...document.querySelectorAll('#gear,.sound-tile')].every(el=>{
+            const rect=el.getBoundingClientRect();
+            return rect.right<=button.left || rect.left>=button.right || rect.bottom<=button.top || rect.top>=button.bottom
+          })
+        }'''),(w,h)
+    page.evaluate('prefs.maxVolume=.35; prefs.calmMode=true')
+    page.click('#explore-activities')
+    page.wait_for_selector('.return-board')
+    assert page.evaluate("page==='games' && activityCap===.35 && activityQuiet() && !!window.tinyPlay")
+    page.click('nav a[href="#farm"]')
+    page.click('[data-do="chooseSounds:farm"]')
+    for key in ['xylophone','whistle']:
+        assert page.locator('[data-do="pick:'+key+'"] svg').count()==1
+    page.click('[data-do="close"]')
+    page.click('.return-board')
+    page.wait_for_selector('#explore-activities')
+    assert page.evaluate("board.some(item=>item.name==='Steam Train')")
+    print('Unified board, Explore, activity volume, instrument art, return and persistence passed')
     print('Packaged UI, parental challenge, native bridge mock, backups panel and credits passed')
 
 

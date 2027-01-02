@@ -2,7 +2,7 @@ name: Play preview
 on:
   push:
     branches: [main]
-    paths: ['preview/**', 'native/TinySoundsPlay.py', 'native/play.js', '.github/workflows/preview.yml']
+    paths: ['preview/**', 'native/TinySounds.py', 'native/play.js', '.github/workflows/preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,14 +31,15 @@ jobs:
       - run: npm --prefix native ci && npm --prefix native run sync
       - run: |
           set -eo pipefail
-          python3 native/TinySoundsPlay.py --package
           cd native/ios/App
+          sed -i '' 's|</head>|<script src="./smoke-entry.js" defer></script></head>|' App/public/index.html
+          echo 'const boot=setInterval(()=>{const b=document.querySelector("#explore-activities");if(b){clearInterval(boot);b.click()}},100)' > App/public/smoke-entry.js
           cp ../../../preview/ios-smoke.js App/public/preview/
           sed -i '' 's|</head>|<script src="ios-smoke.js" defer></script></head>|' App/public/preview/index.html
           ID=$(xcrun simctl list devices available | awk '/iPhone/ && !found && match($0, /[A-F0-9-]{36}/) {print substr($0,RSTART,RLENGTH); found=1}')
           xcrun simctl boot "$ID"
           BUNDLE=com.jacobflanglais.tinypreviewqa
-          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/testbuild" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -30
+          xcodebuild -project App.xcodeproj -scheme "Tiny Sounds" -configuration Debug -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/testbuild" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -30
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" "$RUNNER_TEMP/testbuild/Build/Products/Debug-iphonesimulator/App.app"
           xcrun simctl launch "$ID" "$BUNDLE"

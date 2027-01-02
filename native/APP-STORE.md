@@ -8,13 +8,11 @@ The iOS and iPadOS app works offline. Signing in with the same Google account or
 2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 33.0 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
-## Test the discovery activities on a signed iPhone
+## Unified iPhone test build
 
-For an existing v33 Tiny Sounds Auto export, run `python3 -I native/TinySoundsPlay.py` from the repository or `python3 -I ~/Downloads/TinySoundsPlay.py` with the standalone installer. Choose the existing project folder containing `ios`. The installer checks the v33 updater and adds a shared **Tiny Sounds Play** scheme. Signing, the target and bundle ID stay the same. A fresh export needs the [Auto setup](#build-and-sign) first.
+Select **Tiny Sounds** and run on your iPhone. Your existing board opens first. **Explore** opens Activities, Farm, Garden and Family. **Board** returns to your regular tiles. Unshared activity takes last for that session. Shared messages and board edits have separate permissions. The activity volume respects the player's ceiling.
 
-Choose **Tiny Sounds Play**, your iPhone and **Command-R**. The debug scheme refreshes the bundled activities from main on every build. Use **Board** for regular play, then **Grown-ups → Modes → Open Play preview** to return. Local takes disappear when leaving Play. The activities have separate explorer settings and shared messages. Normal board edits still affect your regular board.
-
-Run **Tiny Sounds Auto** online to restore the regular package. Both schemes write the generated App/public folder. If refresh fails, the last successful package remains. Check the sync log in `.tiny-sounds/last-sync.txt`. Run `npm run sync` in native before archiving to exclude all test content.
+For older exports run the current updater below once. It backs up the recognized Auto and Play schemes under `ios/App/.tiny-sounds/previous-schemes` and installs one shared scheme. The generated public folder contains both experiences. The [v34 checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34) keeps physical test results separate from previous builds. Check narration licensing and disable testing-only features before distribution.
 
 ## Review notes and acceptance checks
 
@@ -35,15 +33,15 @@ Tap a picture to hear a familiar voice, animal or vehicle. Build a board togethe
 
 ## Keep a personal Xcode copy up to date
 
-Quit Xcode. Run `python3 -I native/TinySounds.py` from the repo or `python3 -I ~/Downloads/TinySounds.py` from the standalone download. Select the existing Tiny Sounds folder containing ios. Pick **Tiny Sounds Auto** in Xcode and run on the phone. This setup uses Xcode's Python and Git. No npm setup is needed for a previously exported project.
+Quit Xcode. Run `python3 -I native/TinySounds.py` from the repo or `python3 -I ~/Downloads/TinySounds.py` from the standalone download. Select the existing Tiny Sounds folder containing ios. Pick **Tiny Sounds** in Xcode and run on the phone. This setup uses Xcode's Python and Git. No npm setup is needed for a previously exported project.
 
 Each Debug build with that scheme fetches public main. The Mac packages the web assets locally and replaces App/public only when they change. The first previous folder is kept in ios/App/.tiny-sounds/original. Avoid making edits inside public. The scheme leaves the team, bundle ID, Xcode version fields, Swift files and plugins alone. The in-app version identifies the bundled assets. A native wrapper or packaging change requires updating the Mac setup separately.
 
-Check ios/App/.tiny-sounds/last-sync.txt for the last successful revision. Network failures retain the installed assets. Select the original App scheme to stop checking. For release archives use a reviewed checkout, run npm ci and npm run sync, and verify the Xcode version and build number separately. The scheme runs only for Debug builds. Nothing is downloaded by the installed app.
+Check ios/App/.tiny-sounds/last-sync.txt for the last successful revision. Network failures retain the installed assets. A fresh source checkout without the installed updater uses the assets from npm run sync. For release archives use a reviewed checkout, run npm ci and npm run sync, and verify the Xcode version and build number separately. The scheme runs only for Debug builds. Nothing is downloaded by the installed app.
 
-### v33 native playback metering upgrade
+### Native playback metering upgrade
 
-Existing v27–32 exports need the updated Swift player for Voice Glow. Quit Xcode and run `python3 -I native/keyboard_upgrade.py` from this repository or launch the packaged installer with `python3 -I ~/Downloads/TinySounds33.pyz`. Choose the original project folder. It backs up the original SceneDelegate and leaves signed project settings alone. Modified Swift files are protected. Future asset syncs use the same scheme.
+Existing v27–32 exports need the updated Swift player for Voice Glow. Quit Xcode and run `python3 -I native/keyboard_upgrade.py` from this repository. Choose the original project folder. It backs up the original SceneDelegate and leaves signed project settings alone. Modified Swift files are protected. Future asset syncs use the same scheme.
 
 On an iPhone with the hardware keyboard disconnected, hold the gear. Verify the branded For grown-ups card shows a number pad automatically. Check landscape, larger text, dark mode and high contrast. Closing with the × button must leave the board locked. A wrong answer must offer a new question. A correct answer must open the parent controls. Web and pre-v27.3 shells retain the HTML prompt. The v27.3 shell uses an Apple alert until upgraded.
 

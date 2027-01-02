@@ -63,7 +63,7 @@ def main():
             project = upgrade(folder, Path(temp))
     else:
         project = upgrade(folder, Path(__file__).resolve().parent)
-    print('Tiny Sounds update installed. Select Tiny Sounds Auto and press Command-R.')
+    print('Tiny Sounds update installed. Select Tiny Sounds and press Command-R.')
     subprocess.run(['open', str(project/'App.xcodeproj')], check=True)
 
 

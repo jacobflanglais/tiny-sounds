@@ -46,7 +46,10 @@ function chosen(mode) {
 }
 function picture(k, asleep = false, art = true) {
   if (art && friends.includes(k)) return animal(k, asleep);
-  return '<span class="emoji" aria-hidden="true">' + soundMap.get(k).emoji + '</span>';
+  return (
+    TinyLibrary.instrumentArt(k) ||
+    '<span class="emoji" aria-hidden="true">' + soundMap.get(k).emoji + '</span>'
+  );
 }
 function chooseSounds(mode) {
   stop();
@@ -64,7 +67,14 @@ function chooseSounds(mode) {
       btn('defaults', 'Reset') +
       (mode === 'find' ? btn('all', 'All animals') : btn('clear', 'Clear')) +
       '</div><div class="picker">' +
-      available.map((s) => btn('pick:' + s.key, '<span>' + s.emoji + '</span>' + s.name)).join('') +
+      available
+        .map((s) =>
+          btn(
+            'pick:' + s.key,
+            '<span>' + (TinyLibrary.instrumentArt(s.key) || s.emoji) + '</span>' + s.name,
+          ),
+        )
+        .join('') +
       '</div><div class="bar apply"><strong id="amount" aria-live="polite"></strong>' +
       btn('apply', 'Save choices', 'primary') +
       '</div></div>',

@@ -13,6 +13,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
+
+ACTIVITIES = ('index.html', 'art.js', 'choices.js', 'story.js', 'circle.js', 'preview.js', 'preview.css',
+          'voice/theo-spoken.mp3', 'voice/willow-spoken.mp3',
+          'voice/theo-more-spoken.mp3', 'voice/willow-more-spoken.mp3')
+
 
 REPO = 'https://github.com/jacobflanglais/tiny-sounds.git'
 FILES = ('vendor/supabase.js', 'sync-config.js', 'sync.js', 'family.js', 'app.js', 'catalog.js', 'bonus-sounds.js', 'board-sync.js', 'profiles.js',
@@ -42,6 +48,14 @@ def package(read, dest):
         raise ValueError('Unrecognized app layout. Update the Xcode export.')
     files = {name: read(name) for name in FILES}
     files['local.js'] = read('native/local.js')
+    files['preview/native.js'] = read('native/play.js')
+    for asset in ACTIVITIES:
+        files['preview/'+asset] = read('preview/'+asset)
+    entry = files['preview/index.html'].decode()
+    before = '<script src="circle.js"'
+    if before not in entry:
+        raise ValueError('Missing activity entry point')
+    files['preview/index.html'] = entry.replace(before, '<script src="native.js" defer></script>' + before).encode()
     files['index.html'] = page.encode()
     # The web Monkey excerpt has no documented App Store redistribution grant.
     monkey = base64.b64encode(read('native/monkey.mp3'))
@@ -113,7 +127,7 @@ SCHEME = f"""<?xml version="1.0" encoding="UTF-8"?>
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
     <PreActions>
       <ExecutionAction ActionType="Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
-        <ActionContent title="Refresh Tiny Sounds" scriptText="if [ &quot;$CONFIGURATION&quot; = Debug ]; then /usr/bin/python3 -I &quot;$SRCROOT/TinySounds.py&quot; --sync; fi">
+        <ActionContent title="Refresh Tiny Sounds" scriptText="if [ &quot;$CONFIGURATION&quot; = Debug ] &amp;&amp; [ -f &quot;$SRCROOT/TinySounds.py&quot; ]; then /usr/bin/python3 -I &quot;$SRCROOT/TinySounds.py&quot; --sync; fi">
           <EnvironmentBuildable>{TARGET}</EnvironmentBuildable>
         </ActionContent>
       </ExecutionAction>
@@ -141,13 +155,36 @@ def install(folder, repo=REPO):
     config = json.loads((project/'App/capacitor.config.json').read_text())
     if config['appName'] != 'Tiny Sounds':
         raise ValueError('This is not Tiny Sounds.')
+    schemes = project/'App.xcodeproj/xcshareddata/xcschemes'
+    scheme = schemes/'Tiny Sounds.xcscheme'
+    # Xcode rewrites the scheme XML when a scheme is first selected.
+    previous = {'Tiny Sounds Auto': 'TinySounds.py', 'Tiny Sounds Play': 'TinySoundsPlay.py'}
+    if scheme.exists() and scheme.read_text() != SCHEME:
+        raise ValueError('Tiny Sounds.xcscheme has local edits. No files changed.')
+    for name, updater in previous.items():
+        path = schemes/(name+'.xcscheme')
+        if not path.exists():
+            continue
+        tree = ET.parse(path)
+        commands = [a.get('scriptText', '').strip() for a in tree.findall('.//ActionContent')]
+        expected = 'if [ "$CONFIGURATION" = Debug ]; then /usr/bin/python3 -I "$SRCROOT/'+updater+'" --sync; fi'
+        if commands != [expected] or tree.find('.//BuildableReference').get('BlueprintIdentifier') != '504EC3031FED79650016851F':
+            raise ValueError(name+' has local edits. No files changed.')
     sync(project, repo)
-    script = project / 'TinySounds.py'
+    script = project/'TinySounds.py'
     if script.resolve() != Path(__file__).resolve():
         shutil.copyfile(__file__, script)
-    scheme = project / 'App.xcodeproj/xcshareddata/xcschemes/Tiny Sounds Auto.xcscheme'
-    scheme.parent.mkdir(parents=True, exist_ok=True)
+    schemes.mkdir(parents=True, exist_ok=True)
     scheme.write_text(SCHEME)
+    backup = project/'.tiny-sounds/previous-schemes'
+    backup.mkdir(exist_ok=True)
+    for name in previous:
+        path = schemes/(name+'.xcscheme')
+        if path.is_file():
+            target = backup/(path.name+'.bak')
+            if target.exists() and target.read_bytes()!=path.read_bytes():
+                target = backup/(path.name+'.'+str(path.stat().st_mtime_ns)+'.bak')
+            path.replace(target)
     return project
 
 
@@ -166,5 +203,5 @@ if __name__ == '__main__':
         folder = subprocess.check_output(['osascript', '-e',
             'POSIX path of (choose folder with prompt "Choose your Tiny Sounds project folder containing ios")'], text=True).strip()
         project = install(Path(folder))
-        print('In Xcode select Tiny Sounds Auto and press Command-R.')
+        print('In Xcode select Tiny Sounds and press Command-R.')
         subprocess.run(['open', str(project/'App.xcodeproj')], check=True)

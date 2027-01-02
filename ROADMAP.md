@@ -2,11 +2,13 @@
 
 [Open the interactive preview](https://jacobflanglais.github.io/tiny-sounds/preview/) in Safari or Chrome. This is a separate experiment for a grown-up to try with a child. Family now supports verified Tiny Sounds accounts. The preview has its own invitation list and private audio collection. It does not grant any rights to a v33 board. Existing v33 editor grants are separate and unchanged.
 
-## iPhone preview checks
+## iPhone checks
+
+Use the [v34 native checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?build=34) for the unified build. The browser session below has separate results.
 
 Open the [16-check iPhone checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?preview=play) in Safari. This session has its own results and backup format. Record the device and iOS version. Keep the preview open while testing local guest voices and switch back to the checklist to mark results.
 
-The preview workflow builds a disposable simulator app with the preview in its web view. It checks layout, route selection, speaker options, recording API availability and audio rendering. Physical microphone input, output routing and intelligibility require a real device. The native v33 package stays separate.
+The preview workflow builds a disposable simulator app with the preview in its web view. It checks layout, route selection, speaker options, recording API availability and audio rendering. Physical microphone input, output routing and intelligibility require a real device. The v34 simulator build navigates from the board to the bundled activities.
 
 ## Family invitations
 
