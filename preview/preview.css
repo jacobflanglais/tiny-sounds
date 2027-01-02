@@ -1185,3 +1185,17 @@ dialog form {
     transform: scale(1);
   }
 }
+.return-board {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--soft);
+  color: var(--green);
+  border-radius: 22px;
+  font-size: 14px;
+  text-decoration: none;
+}
+@media (max-width: 365px) {
+  header:has(.return-board) .brand img {
+    display: none;
+  }
+}

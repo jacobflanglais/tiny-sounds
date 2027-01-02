@@ -882,26 +882,31 @@ async function getTake(type, index) {
   }
   recording = {
     cancel() {
-      if (rec?.state === 'recording') rec.stop();
+      if (rec?.cancel) rec.cancel();
+      else if (rec?.state === 'recording') rec.stop();
       release();
       recording = null;
     },
   };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { noiseSuppression: true, echoCancellation: true },
-    });
-    if (!current()) {
-      release();
-      return;
-    }
-    const input = ctx.createMediaStreamSource(stream),
+    let input, meter, data;
+    const chunks = [];
+    if (window.tinyPlay) rec = window.tinyPlay.recorder();
+    else {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { noiseSuppression: true, echoCancellation: true },
+      });
+      if (!current()) {
+        release();
+        return;
+      }
+      input = ctx.createMediaStreamSource(stream);
       meter = ctx.createAnalyser();
-    meter.fftSize = 1024;
-    input.connect(meter);
-    const data = new Float32Array(meter.fftSize),
-      chunks = [];
-    rec = new MediaRecorder(stream);
+      meter.fftSize = 1024;
+      input.connect(meter);
+      data = new Float32Array(meter.fftSize);
+      rec = new MediaRecorder(stream);
+    }
     rec.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
     };
@@ -912,19 +917,39 @@ async function getTake(type, index) {
     $('#recStatus').textContent = 'Ready when you are. Up to 8 seconds.';
     $('#captureArea').innerHTML = '<button id="capture">' + icon('mic') + 'Start recording</button>';
     const button = $('#capture');
-    button.onclick = () => {
+    button.onclick = async () => {
       unlock();
       if (rec.state === 'recording') {
+        button.disabled = true;
         rec.stop();
         return;
       }
-      rec.start();
+      button.disabled = true;
+      try {
+        await rec.start();
+      } catch {
+        if (current()) {
+          $('#recStatus').textContent =
+            'Could not start recording. Check microphone access in Settings and try again.';
+          button.disabled = false;
+        }
+        return;
+      }
+      if (!current()) return;
+      button.disabled = false;
       button.className = 'live';
       button.innerHTML = icon('stop') + 'Stop recording';
       $('#recStatus').textContent = 'Listening…';
-      const draw = () => {
-        meter.getFloatTimeDomainData(data);
-        const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
+      const draw = async () => {
+        let rms;
+        if (meter) {
+          meter.getFloatTimeDomainData(data);
+          rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
+        } else {
+          rms = await rec.level().catch(() => 0);
+          await delay(60);
+        }
+        if (!current() || rec.state !== 'recording') return;
         if (!prefs.quiet && !matchMedia('(prefers-reduced-motion: reduce)').matches)
           button.style.setProperty('--meter', 3 + Math.min(12, 100 * rms) + 'px');
         frame = requestAnimationFrame(draw);
@@ -936,7 +961,7 @@ async function getTake(type, index) {
     };
     rec.onstop = async () => {
       release();
-      input.disconnect();
+      input?.disconnect();
       if (!current()) return;
       recording = null;
       try {
@@ -954,6 +979,7 @@ async function getTake(type, index) {
         if (echo) {
           $('#recStatus').textContent = 'Here’s your echo!';
           button.textContent = 'Playing…';
+          unlock();
           await play(audio, null, turn, 8);
           if (current()) {
             close();

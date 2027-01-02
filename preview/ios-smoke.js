@@ -25,7 +25,11 @@
     clips = ['guest-1', 'guest-2', 'me'].map((author) => ({ author, title: author, line: null }));
     render();
     report.voices = document.querySelectorAll('.speaker').length === 3 && fits();
-    report.recorder = typeof MediaRecorder === 'function' && !!navigator.mediaDevices?.getUserMedia;
+    report.recorder =
+      !!window.tinyPlay && typeof window.Capacitor.Plugins.SoundRecorder?.start === 'function';
+    report.board =
+      !!$('.return-board') && (await (await fetch('../board.html')).text()).includes('Open Play preview');
+    report.google = typeof window.Capacitor.Plugins.GoogleLogin?.open === 'function';
     // Render a real excerpt through the same mixer without needing a hardware output device.
     ctx = new OfflineAudioContext(1, 44100, 44100);
     output = ctx.createGain();
@@ -40,7 +44,14 @@
     const rendered = await ctx.startRendering();
     report.audio = clip.duration > 94 && rendered.getChannelData(0).some((x) => Math.abs(x) > 0.001);
     report.ok =
-      report.seed && report.flower && report.story && report.voices && report.recorder && report.audio;
+      report.seed &&
+      report.flower &&
+      report.story &&
+      report.voices &&
+      report.recorder &&
+      report.google &&
+      report.board &&
+      report.audio;
   } catch (err) {
     report.error = String(err);
     report.stack = err.stack;

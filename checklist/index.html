@@ -242,10 +242,11 @@ Voice Ring follows my voice for main sounds, variations and spoken names.
 Stopping or canceling recording clears the ring.
 Reduce Motion, Calm, high contrast and Bedtime keep feedback still.`);
 const $=id=>document.getElementById(id);
-const playPreview=new URLSearchParams(location.search).get('preview')==='play';
+const nativePlay=new URLSearchParams(location.search).get('preview')==='ios';
+const playPreview=nativePlay||new URLSearchParams(location.search).get('preview')==='play';
 if(playPreview){
   sections.length=0;
-  $('build').value='Play preview d503093 · Safari';
+  $('build').value=nativePlay?'Tiny Sounds Play · Xcode':'Play preview d503093 · Safari';
   document.title='Tiny Sounds · Play preview on iPhone';
   const link=document.createElement('a');
   link.textContent='Open play preview ↗';
@@ -253,8 +254,13 @@ if(playPreview){
   link.target='_blank';
   link.rel='noopener';
   link.style.cssText='display:block;color:inherit;margin:10px 0;padding:12px 0;font-weight:700';
-  $('session').before(link);
-  group('Record & listen','Use Safari on the physical iPhone. Enter your device and iOS version in Test details. Keep the preview tab open for the guest tests.',`
+  if(!nativePlay)$('session').before(link);
+  if(nativePlay)group('Xcode launch','Select Tiny Sounds Play and your iPhone in Xcode. Use the real phone for recording. Add your device, iOS version and build revision in Test details.',`
+The app opens the farm directly and stays inside Tiny Sounds.
+Board opens my usual play screen with my saved sounds.
+Grown-ups → Modes → Open Play preview returns to the farm.
+The narrator and animal sounds play after restarting in Airplane Mode. Restore connectivity afterward.`);
+  group('Record & listen',nativePlay?'Keep the Play screen open until you finish testing guest voices.':'Use Safari on the physical iPhone. Enter your device and iOS version in Test details. Keep the preview tab open for the guest tests.',`
 Open Who’s That? and record a guest saying a short test phrase with permission.
 Listen plays the phrase clearly on the phone speaker. Check the first and last words.
 Stop interrupts playback. Listen plays it again from the beginning.
@@ -263,7 +269,7 @@ Give the guest a nickname and keep the take. The game shows one voice ready.`);
 Record a second guest. Play a round using just the two guests.
 Add your own voice. All three names appear after the clue.
 Open a family with messages from two different members. Both voices can play without a local recording.
-Guests stay off the family member list. After reloading, their takes are gone.`);
+Guests stay off the family member list. After restarting Play, their takes are gone.`);
   group('Sound Garden','Try an explorer with an empty garden if available. Observe without giving instructions.',`
 A child can tap the first picture and see a flower grow.
 Tapping that flower plays its sound in the garden.
@@ -275,7 +281,7 @@ Theo · Barn, Sheep and Chirping lead to a red sock and birds in an apple tree.
 Go back and change the ending. The recap follows the new choice.
 The story reads continuously with no repeated questions. Stop and replay work.`);
 }
-const key=playPreview?'tiny-sounds.qa.play.5850f04':'tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
+const key=nativePlay?'tiny-sounds.qa.play.ios.1':playPreview?'tiny-sounds.qa.play.5850f04':'tiny-sounds.qa.27.4.1', states=['Pass','Fail','Blocked','Skip'], priorities=['Critical','High','Medium','Low','Cosmetic','Idea','Unassigned'];
 const metadata=['build','date','device','ios','general'];
 const base=sections.flatMap((s,i)=>s.rows.map((title,n)=>({i,id:(i+1)+'.'+(n+1),title})));
 const now=new Date();

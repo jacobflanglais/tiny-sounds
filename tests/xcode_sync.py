@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path('native').resolve()))
 import TinySounds as auto
+import TinySoundsPlay as play
 
 
 def test(folder):
@@ -19,7 +20,7 @@ def test(folder):
         subprocess.run(['git', *args], cwd=remote, check=True, capture_output=True)
 
     git('init', '-b', 'main')
-    for name in (*auto.FILES, 'index.html', 'demo-sounds.js', 'SOUND-CREDITS.md',
+    for name in (*auto.FILES, *('preview/'+asset for asset in play.ASSETS), 'native/play.js', 'index.html', 'demo-sounds.js', 'SOUND-CREDITS.md',
                  'native/TinySounds.py', 'native/local.js', 'native/monkey.mp3'):
         (remote/name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(name, remote/name)
@@ -47,6 +48,18 @@ def test(folder):
     original = index.stat().st_mtime_ns
     auto.sync(project, str(remote))
     assert index.stat().st_mtime_ns == original
+    play.install(export, str(remote))
+    play_scheme = ET.parse(project/'App.xcodeproj/xcshareddata/xcschemes/Tiny Sounds Play.xcscheme')
+    assert 'TinySoundsPlay.py' in play_scheme.find('.//ActionContent').get('scriptText')
+    assert 'preview/index.html' in index.read_text()
+    assert 'Open Play preview' in index.with_name('board.html').read_text()
+    assert 'native.js' in (index.parent/'preview/index.html').read_text()
+    for name in play.ASSETS:
+        assert (index.parent/'preview'/name).stat().st_size>0
+    assert not (index.parent/'preview/ios-smoke.js').exists()
+    auto.sync(project,str(remote))
+    assert index.read_bytes()==Path('native/www/index.html').read_bytes()
+    assert not (index.parent/'preview').exists()
     with (remote/'index.html').open('a') as f:
         f.write('<!-- updated -->')
     publish()

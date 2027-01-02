@@ -14,7 +14,8 @@ function lockFamily() {
   clips = clips.filter((c) => !c.remote);
 }
 // The verified account determines which invitations can be opened. No credentials in the link.
-const joinURL = new URL('./?join=1', location.href).href;
+const joinURL = new URL('./?join=1', window.tinyPlay ? window.tinyPlay.webRoot + 'preview/' : location.href)
+  .href;
 const incoming = () => group?.links.filter((l) => l.home !== actor && !l.accepted) || [];
 let joining = new URLSearchParams(location.search).get('join') === '1';
 function invitationPanel() {
@@ -338,6 +339,11 @@ async function familyAction(action, id) {
       return await familyRPC();
     }
     if (action === 'google') {
+      if (window.tinyPlay) {
+        await window.tinyPlay.google(client());
+        if (page === 'family' && !document.hidden) return await familyRPC();
+        return;
+      }
       const { error } = await client().auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: joinURL },

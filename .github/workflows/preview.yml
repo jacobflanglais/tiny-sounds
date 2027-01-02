@@ -2,7 +2,7 @@ name: Play preview
 on:
   push:
     branches: [main]
-    paths: ['preview/**', '.github/workflows/preview.yml']
+    paths: ['preview/**', 'native/TinySoundsPlay.py', 'native/play.js', '.github/workflows/preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,10 +31,10 @@ jobs:
       - run: npm --prefix native ci && npm --prefix native run sync
       - run: |
           set -eo pipefail
+          python3 native/TinySoundsPlay.py --package
           cd native/ios/App
-          cp -R ../../../preview App/public/preview
+          cp ../../../preview/ios-smoke.js App/public/preview/
           sed -i '' 's|</head>|<script src="ios-smoke.js" defer></script></head>|' App/public/preview/index.html
-          echo '<script>location.replace("./preview/index.html")</script>' > App/public/index.html
           ID=$(xcrun simctl list devices available | awk '/iPhone/ && !found && match($0, /[A-F0-9-]{36}/) {print substr($0,RSTART,RLENGTH); found=1}')
           xcrun simctl boot "$ID"
           BUNDLE=com.jacobflanglais.tinypreviewqa

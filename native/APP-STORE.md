@@ -8,6 +8,14 @@ The iOS and iPadOS app works offline. Signing in with the same Google account or
 2. Open `ios/App/App.xcodeproj` and resolve Swift packages. Select the App target and your signing team. Confirm ownership of `com.jacobflanglais.tinysounds` or change the identifier in both the project and capacitor.config.json. Check version 33.0 and increment the build number for each upload.
 3. Test an archive on real devices before distributing through TestFlight. Validate the archive and review the aggregated SDK privacy report and export compliance with your signing team.
 
+## Test the discovery activities on a signed iPhone
+
+For an existing v33 Tiny Sounds Auto export, run `python3 -I native/TinySoundsPlay.py` from the repository or `python3 -I ~/Downloads/TinySoundsPlay.py` with the standalone installer. Choose the existing project folder containing `ios`. The installer checks the v33 updater and adds a shared **Tiny Sounds Play** scheme. Signing, the target and bundle ID stay the same. A fresh export needs the [Auto setup](#build-and-sign) first.
+
+Choose **Tiny Sounds Play**, your iPhone and **Command-R**. The debug scheme refreshes the bundled activities from main on every build. Use **Board** for regular play, then **Grown-ups → Modes → Open Play preview** to return. Local takes disappear when leaving Play. The activities have separate explorer settings and shared messages. Normal board edits still affect your regular board.
+
+Run **Tiny Sounds Auto** online to restore the regular package. Both schemes write the generated App/public folder. If refresh fails, the last successful package remains. Check the sync log in `.tiny-sounds/last-sync.txt`. Run `npm run sync` in native before archiving to exclude all test content.
+
 ## Review notes and acceptance checks
 
 Launch directly into play. No login is required. Hold the gear for three seconds and solve the optional addition problem (enabled by default) to access adult controls. Choose Sounds to record or edit and Modes for activities and backups. Microphone, camera and photo access are optional. First words can use a recorded label or an installed English voice.
