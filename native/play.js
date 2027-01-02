@@ -3,7 +3,11 @@
 window.tinyPlay = {
   limits: (() => {
     try {
-      return JSON.parse(sessionStorage.getItem('tiny-activity-limits')) || {};
+      const limits = JSON.parse(sessionStorage.getItem('tiny-activity-limits')) || {};
+      // Consume the board's approval once. Reloads keep only playback limits.
+      const { adult, ...playback } = limits;
+      sessionStorage.setItem('tiny-activity-limits', JSON.stringify(playback));
+      return limits;
     } catch {
       return {};
     }
@@ -68,27 +72,70 @@ boardLink.onclick = (event) => {
 };
 document.querySelector('header small').replaceWith(boardLink);
 
-// Authenticate once for microphone use during a foreground activity session.
-let recordingApproved = false;
-let verifying = false;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) recordingApproved = false;
-});
-window.tinyPlay.allowRecording = async function () {
-  if (this.limits.gate === false || recordingApproved) return true;
-  if (verifying) return false;
+
+// Approval lives only while viewing the adult screens. A URL cannot grant access.
+const access = window.tinyPlay;
+access.adult = access.limits.adult === true && location.hash === '#settings';
+delete access.limits.adult;
+let hold, verifying = false, generation = 0;
+function cancelActivityHold() {
+  if (!hold) return;
+  clearTimeout(hold.timer);
+  hold = null;
+  document.querySelector('#notice').classList.remove('activity-hold');
+  toast('');
+}
+access.lock = () => {
+  cancelActivityHold();
+  generation++;
+  access.adult = false;
+};
+async function approveActivity(action) {
+  const request = generation;
   verifying = true;
   try {
-    const result = await window.Capacitor.Plugins.ParentGate.check({
-      dark: !!this.limits.dark,
-      highContrast: !!this.limits.highContrast,
-    });
-    recordingApproved = result?.approved === true && !document.hidden;
-    return recordingApproved;
+    if (access.limits.gate !== false) {
+      const result = await window.Capacitor.Plugins.ParentGate.check({
+        dark: !!access.limits.dark,
+        highContrast: !!access.limits.highContrast,
+      });
+      if (result?.approved !== true) return;
+    }
+    if (document.hidden || request !== generation) return;
+    if (action === 'echoHold') return getTake('imitate', null, true);
+    access.adult = true;
+    history.replaceState(null, '', page === 'who' ? '#family' : '#settings');
+    route();
   } catch {
     toast('Could not open the grown-up check. Try again.');
-    return false;
   } finally {
     verifying = false;
   }
-};
+}
+function beginActivityHold(event) {
+  const button = event.target.closest('[data-do="adultHold"],[data-do="echoHold"]');
+  if (!button || event.repeat || verifying || hold || access.adult || dialog.open) return;
+  if (event.type === 'pointerdown') {
+    if (!event.isPrimary || event.button !== 0) return;
+    button.setPointerCapture(event.pointerId);
+  } else if (![' ', 'Enter'].includes(event.key)) return;
+  event.preventDefault();
+  toast('Keep holding…');
+  clearTimeout(message);
+  document.querySelector('#notice').classList.add('activity-hold');
+  hold = { id:event.pointerId, x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+    cancelActivityHold();
+    if (button.isConnected && !document.hidden) approveActivity(button.dataset.do);
+  }, 3000) };
+}
+document.addEventListener('pointerdown', beginActivityHold);
+document.addEventListener('keydown', beginActivityHold);
+document.addEventListener('pointermove', e => {
+  if (hold && e.pointerId === hold.id && Math.hypot(e.clientX-hold.x, e.clientY-hold.y)>24) cancelActivityHold();
+});
+for (const type of ['pointerup','pointercancel','lostpointercapture','keyup']) {
+  document.addEventListener(type, e => {
+    if (hold && hold.id === e.pointerId) cancelActivityHold();
+  });
+}
+window.addEventListener('blur', cancelActivityHold);

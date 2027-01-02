@@ -1202,3 +1202,27 @@ dialog form {
 .picker .tile-symbol {width:1.3em}
 .sprout .tile-symbol {width:82%;height:auto}
 .progress .tile-symbol {width:95%}
+
+[data-do="adultHold"], [data-do="echoHold"] {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  min-height: 44px;
+  min-width: 44px;
+}
+#notice.activity-hold::after {
+  content: '';
+  display: block;
+  margin-top: 6px;
+  height: 4px;
+  background: var(--light);
+  border-radius: 4px;
+  transform-origin: left;
+  animation: activity-hold 3s linear;
+}
+@keyframes activity-hold { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  #notice.activity-hold::after { display: none; }
+}
+.calm #notice.activity-hold::after { display: none; }

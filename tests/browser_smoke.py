@@ -503,10 +503,55 @@ def native(page, url):
     page.wait_for_selector('.return-board')
     assert page.evaluate("page==='games' && activityCap===.35 && activityQuiet() && !!window.tinyPlay")
     page.click('nav a[href="#farm"]')
+    gear = page.locator('[data-do="adultHold"]')
+    assert page.locator('nav a').all_text_contents() == ['Farm','Activities','Garden']
+    assert not page.locator('[data-do^="chooseSounds"],[data-do="voices"]').count()
+    gear.tap()
+    assert 'Hold for 3' in page.inner_text('#notice')
+    for name in ['settings','family']:
+        page.evaluate("name=>{history.replaceState(null,'','#'+name);route()}", name)
+        assert page.evaluate("page==='farm' && !tinyPlay.adult")
+    page.evaluate("location.hash='who'")
+    page.wait_for_selector('main h1:has-text("Who")')
+    assert not page.locator('[data-do="guest"],[data-do="add"]').count()
+    page.click('nav a[href="#farm"]')
+    page.wait_for_selector('.scene')
+    gear.press('Enter',delay=3100)
+    page.wait_for_selector('#stage')
+    assert page.evaluate('tinyPlay.adult')
     page.click('[data-do="chooseSounds:farm"]')
     for key in ['xylophone','whistle']:
         assert page.locator('[data-do="pick:'+key+'"] svg').count()==1
     page.click('[data-do="close"]')
+    page.click('nav a[href="#family"]')
+    page.wait_for_selector('[data-do="guest"]')
+    page.click('nav a[href="#farm"]')
+    page.wait_for_selector('.scene')
+    assert page.evaluate('!tinyPlay.adult')
+    page.click('.return-board')
+    page.wait_for_selector('#explore-activities')
+    page.locator('#gear').press('Enter',delay=3100)
+    page.click('#tab-settings')
+    page.click('#activity-settings')
+    page.wait_for_selector('#stage')
+    page.reload()
+    page.wait_for_selector('[data-do="adultHold"]')
+    assert page.evaluate("page==='games' && !tinyPlay.adult")
+    page.evaluate('''() => {
+        tinyPlay.limits.gate = true;
+        window.Capacitor = {Plugins:{ParentGate:{check:async()=>({approved:false})}}};
+    }''')
+    gear.click(delay=3100)
+    assert page.evaluate('!tinyPlay.adult')
+    page.evaluate('window.Capacitor.Plugins.ParentGate.check=async()=>({approved:true})')
+    gear.click(delay=3100)
+    page.wait_for_selector('#stage')
+    page.evaluate('''() => {
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+    }''')
+    assert page.evaluate("page==='games' && !tinyPlay.adult")
     page.click('.return-board')
     page.wait_for_selector('#explore-activities')
     assert page.evaluate("board.some(item=>item.name==='Steam Train')")

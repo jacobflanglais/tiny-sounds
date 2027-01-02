@@ -243,7 +243,7 @@ Stopping or canceling recording clears the ring.
 Reduce Motion, Calm, high contrast and Bedtime keep feedback still.`);
 const $=id=>document.getElementById(id);
 const buildVersion=new URLSearchParams(location.search).get('build');
-const unified=['34','34.1'].includes(buildVersion);
+const unified=['34','34.1','34.2'].includes(buildVersion);
 const nativePlay=unified||new URLSearchParams(location.search).get('preview')==='ios';
 const playPreview=nativePlay||new URLSearchParams(location.search).get('preview')==='play';
 if(playPreview){
@@ -265,6 +265,14 @@ Explore opens Activities. Farm and Garden work and Board takes you back to your 
 Rotate the phone. Explore and the gear stay clear of the tiles.
 Set a low volume ceiling on the board. Activities respect it.
 Restart offline. The board, activities, voices and animal sounds work. Reconnect afterward.`);
+    if(buildVersion==='34.2')group('Explore and Grownups','Use your usual grown-up check setting. Return to the board before handing the phone to a child.',`
+Explore opens Farm, Activities and Garden without exposing Family or Settings.
+A tap on the Explore gear shows a hint. Releasing early leaves controls locked.
+Hold the gear for three seconds. If the check is enabled, cancel it once, then try again and answer correctly.
+Change the farm sounds and narrator. Back to play returns to the activity and hides adult controls.
+Switch apps from activity settings. Coming back shows play with adult controls locked.
+From the original board, hold the gear and open Modes → Activity settings & family without a second hold.
+In Echo Echo, a quick tap cannot open the recorder. Hold the recording control to try an echo.`);
     if(buildVersion==='34.1')group('Saved sound repair','Use the original board and Sounds previews. Leave personal clips in place.',`
 Airplane plays a flyby and Lullaby plays gentle notes. Try again after relaunch.
 Boat horn, Xylophone and Sparkle match their previews.
@@ -284,7 +292,7 @@ Board opens my usual play screen with my saved sounds.
 Grown-ups → Modes → Open Play preview returns to the farm.
 The narrator and animal sounds play after restarting in Airplane Mode. Restore connectivity afterward.`);
   group('Record & listen',nativePlay?'Keep the Play screen open until you finish testing guest voices.':'Use Safari on the physical iPhone. Enter your device and iOS version in Test details. Keep the preview tab open for the guest tests.',`
-Open Who’s That? and record a guest saying a short test phrase with permission.
+${buildVersion==='34.2'?'In Who’s That?, hold the gear to open Family. With permission, record a guest saying a short phrase.':'Open Who’s That? and record a guest saying a short test phrase with permission.'}
 Listen plays the phrase clearly on the phone speaker. Check the first and last words.
 Stop interrupts playback. Listen plays it again from the beginning.
 Give the guest a nickname and keep the take. The game shows one voice ready.`);
@@ -298,7 +306,7 @@ A child can tap the first picture and see a flower grow.
 Tapping that flower plays its sound in the garden.
 Trying a new farm sound adds one flower. Repeating it leaves the count unchanged.
 Rotate the phone. Flowers stay visible and easy to tap.`);
-  group('Story Adventures','Select a narrator from the microphone menu. At the end choose Hear your whole adventure.',`
+  group('Story Adventures',buildVersion==='34.2'?'Hold the gear and choose Compare voices in Settings. Return to play and try both story paths.':'Select a narrator from the microphone menu. At the end choose Hear your whole adventure.',`
 Willow · Pond, Pig and Puppy lead to a red boot and birds in a wheelbarrow.
 Theo · Barn, Sheep and Chirping lead to a red sock and birds in an apple tree.
 Go back and change the ending. The recap follows the new choice.

@@ -7,8 +7,9 @@ function setupOffline() {
   explore.type = 'button';
   explore.innerHTML =
     '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M16 8l-2 6-6 2 2-6z"/></svg>Explore';
-  explore.onclick = () => {
-    if (findMode || storyMode || bedtimeEndsAt || !$('#parents').hidden) return;
+  function openActivities(adult) {
+    const inGrownups = !$('#parents').hidden;
+    if (adult !== inGrownups || findMode || storyMode || bedtimeEndsAt) return;
     stopSound();
     try {
       sessionStorage.setItem(
@@ -17,6 +18,7 @@ function setupOffline() {
           volume: targetOutputGain(),
           quiet: prefs.calmMode || prefs.highContrast,
           gate: gateSetting.checked,
+          adult,
           dark: document.documentElement.classList.contains('night'),
           highContrast: prefs.highContrast,
         }),
@@ -25,9 +27,17 @@ function setupOffline() {
       notify('Could not apply the player settings. Please reopen Tiny Sounds.');
       return;
     }
-    location.replace('./preview/index.html#games');
-  };
+    location.replace('./preview/index.html#' + (adult ? 'settings' : 'games'));
+  }
+  explore.onclick = () => openActivities(false);
   $('#play').append(explore);
+  const settings = document.createElement('div');
+  settings.className = 'settings-block';
+  settings.innerHTML =
+    '<h3>Explore</h3><p class="helper">Choose activity sounds, matching levels and narrators, or manage family recordings.</p>' +
+    '<button type="button" id="activity-settings" class="button light">Activity settings &amp; family</button>';
+  settings.querySelector('button').onclick = () => openActivities(true);
+  $('#panel-settings').prepend(settings);
   $('#export-board').textContent = 'Save to Files';
   const previous = document.createElement('button');
   previous.type = 'button';
