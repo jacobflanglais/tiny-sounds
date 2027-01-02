@@ -44,7 +44,7 @@ The [ownership proposal](supabase/proposals/contributor-ownership.sql) is delibe
 - Resolve pre-existing recordings with the owner. The historical board lacks authoritative creator IDs. Treat unassigned sounds as owner-managed until verified.
 - Load the current member’s editable IDs on every board switch and reconnect. Make protected entries read-only, including reorder, replace, conflict resolution and bulk restore. Permit new contributions without displacing another tile or changing shared settings.
 - Verify owner moderation, membership removal and a stale device reconnecting in separate authenticated sessions. Confirm storage policies protect the actual referenced media and clean unused assets safely. Keep per-child activity private.
-- Run the isolated SQL checks by copying both proposal files into a temporary directory, installing the development dependency @electric-sql/pglite@0.6.4 there and running node test-ownership.mjs. The fixture exercises PostgreSQL triggers independently of live auth and storage.
+- Run `npm --prefix supabase/proposals ci` and `npm --prefix supabase/proposals test` to verify ownership and the preview family RPC against isolated PostgreSQL fixtures.
 
 ## Test coverage
 

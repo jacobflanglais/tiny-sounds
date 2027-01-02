@@ -1,0 +1,6 @@
+{
+  "name": "tiny-sounds-database-checks",
+  "private": true,
+  "scripts": {"test": "node verify-ownership.mjs && node verify-circle.mjs"},
+  "devDependencies": {"@electric-sql/pglite": "0.6.4"}
+}

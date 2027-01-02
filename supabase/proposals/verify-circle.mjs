@@ -7,7 +7,7 @@ await db.exec(`create role anon;create role authenticated;create schema auth;cre
 create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
 insert into auth.users values('${a}','one@example.org',now()),('${b}','two@example.org',now()),('${c}','other@example.org',now());
 create function auth.uid() returns uuid language sql as $$select current_setting('test.actor')::uuid$$;`);
-await db.exec(readFileSync('supabase/migrations/20270101040000_family_circle.sql', 'utf8'));
+await db.exec(readFileSync(new URL('../migrations/20270101040000_family_circle.sql',import.meta.url), 'utf8'));
 await db.exec('set role authenticated');
 async function call(actor, action = 'list', family = null, id = null, addr = null) {
   await db.query("select set_config('test.actor',$1,false)", [actor]);
