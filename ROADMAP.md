@@ -2,6 +2,12 @@
 
 [Open the interactive preview](https://jacobflanglais.github.io/tiny-sounds/preview/) in Safari or Chrome. This is a separate experiment for a grown-up to try with a child. Family now supports verified Tiny Sounds accounts. The preview has its own invitation list and private audio collection. It does not grant any rights to a v33 board. Existing v33 editor grants are separate and unchanged.
 
+## iPhone preview checks
+
+Open the [16-check iPhone checklist](https://jacobflanglais.github.io/tiny-sounds/checklist/?preview=play) in Safari. This session has its own results and backup format. Record the device and iOS version. Keep the preview open while testing local guest voices and switch back to the checklist to mark results.
+
+The preview workflow builds a disposable simulator app with the preview in its web view. It checks layout, route selection, speaker options, recording API availability and audio rendering. Physical microphone input, output routing and intelligibility require a real device. The native v33 package stays separate.
+
 ## Family invitations
 
 Open Family → Invite or manage family. Sign in and choose Invite an adult. Enter the email they will use for Tiny Sounds. Choose Email invitation and send the draft in your mail app, or copy and share the link. They have seven days to open it, sign in or create an account, verify their email and choose Accept invitation. Guests can record without joining. A pending invitation never creates a member. Use Refresh to pick up changes. To rejoin an accepted family after signing in, choose Open family.
@@ -16,7 +22,7 @@ Recording alone saves nothing to the server. Guest takes stay in the tab and nev
 2. A grown-up can open the microphone icon to compare Willow and Theo on the same line. Try a word, a playful prompt and a bedtime phrase. Test the preferred narrator against a family take. Check intelligibility, tone and volume on the phone speaker. The generated voices are style experiments from Sound. Before commercial distribution, choose the production voice and confirm its licensing and disclosure requirements.
 3. Try Activities → Find a Friend with sound and name prompts. Try Copy the Pattern twice. Check whether the child understands whose turn it is. Look for a helpful hint after two misses. Use Choose animals to set the pool. The level guide in Settings explains how many choices appear and how patterns grow.
 4. Choose Play → Free play to compare illustrated and emoji tiles. Rotate the phone, try larger text and check that stopping a sound stays easy. Use Choose sounds on the farm and in Free play to save separate selections for each explorer.
-5. Explore the optional activities separately. In Who’s That?, record your own message and a guest take to play with just one account. Use a test phrase and avoid identifying details. Try Echo Echo. In Story Adventures, compare the pond and barn routes, then choose different endings. Hear your whole adventure should read your chosen route continuously on a single page. Check that an adult can decline microphone use without losing free play.
+5. Explore the optional activities separately. In Who’s That?, try two named guest recordings without recording yourself. Then add your own voice or open a shared family with messages from multiple people. Use a test phrase and avoid identifying details. Try Echo Echo. In Story Adventures, compare the pond and barn routes, then choose different endings. Hear your whole adventure should read your chosen route continuously on a single page. Check that an adult can decline microphone use without losing free play.
 6. In Settings choose Save my feedback. Share the downloaded notes with the test device, the activity that felt easiest and the first confusing moment. The preview never submits this file.
 
 ## Flexible release order
