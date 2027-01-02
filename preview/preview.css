@@ -1070,3 +1070,24 @@ dialog form {
 #invites {
   margin-bottom: 15px;
 }
+@media (orientation: landscape) and (max-height: 540px) {
+  main:has(.scene) .heading {
+    grid-column: 2;
+    min-width: 0;
+    gap: 6px;
+  }
+  .heading:has([data-do='chooseSounds:farm']) p {
+    display: none;
+  }
+  .heading .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 4px;
+  }
+  .heading .row button {
+    font-size: 14px;
+    padding: 6px;
+    min-height: 44px;
+  }
+}
